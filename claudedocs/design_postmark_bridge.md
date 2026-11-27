@@ -1,3 +1,5 @@
+> **Retired in 0.24.0.** The Postmark mail bridge was removed (tables dropped by migration 014); this document is history. The replacement is the postmark2jmap integration (`claudedocs/workflow_postmark2jmap_integration.md`).
+
 # Design: Postmark mail bridge (per-domain inbound → LMTP)
 
 Settled scope is `claudedocs/requirements_next_features.md` §2 (2026-10-28). Reference designs:

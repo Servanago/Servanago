@@ -29,8 +29,7 @@
 <a href="/php"{{if eq .Nav "php"}} aria-current="page"{{end}}>PHP</a>
 <a href="/snippets"{{if eq .Nav "snippets"}} aria-current="page"{{end}}>Snippets</a>
 <a href="/backups"{{if eq .Nav "backups"}} aria-current="page"{{end}}>Backups</a>
-{{if or .ShowDNS (eq .Nav "mail")}}<a href="/mail"{{if eq .Nav "mail"}} aria-current="page"{{end}}>Mail bridge</a>
-{{end}}<a href="/logs"{{if eq .Nav "logs"}} aria-current="page"{{end}}>Logs</a>
+<a href="/logs"{{if eq .Nav "logs"}} aria-current="page"{{end}}>Logs</a>
 </nav>
 </aside>
 <div class="scrim" data-navclose></div>

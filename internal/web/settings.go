@@ -31,13 +31,6 @@ type smtpData struct {
 	GeoDB          string
 	WebUIMode      string
 	WebUICountries string
-	// The mail-bridge section.
-	MailOn       bool // Cloudflare configured: the bridge can provision
-	MailTokenSet bool
-	MailLMTP     string
-	MailTLS      bool
-	MailUser     string
-	MailPassSet  bool
 	// The protection section.
 	Guard guardData
 }
@@ -45,7 +38,7 @@ type smtpData struct {
 // settingsTabs are the Settings page's tabs in order; the key is the /settings/{tab} path segment.
 var settingsTabs = []struct{ Key, Label string }{
 	{"email", "Email delivery"}, {"scan", "Virus scanning"}, {"notify", "Notifications"}, {"guard", "Protection"},
-	{"geo", "Country filter"}, {"mail", "Mail bridge"},
+	{"geo", "Country filter"},
 }
 
 // settingsIndex sends /settings to the first tab.
@@ -73,9 +66,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		Host: st.SMTPHost, Port: strconv.Itoa(st.SMTPPort), User: st.SMTPUser, From: st.MailFrom,
 		PassSet: st.SMTPPass != nil, MailReady: st.MailReady(),
 		ScanOn: st.ScanSocket != "", Socket: st.ScanSocket, Hour: strconv.Itoa(st.ScanHour),
-		GeoOn: st.GeoDB != "", GeoDB: st.GeoDB, WebUIMode: st.WebUIMode, WebUICountries: st.WebUICountries,
-		MailOn: st.MailToken != nil, MailTokenSet: st.MailToken != nil, MailLMTP: st.MailLMTP,
-		MailTLS: st.MailTLS == "starttls", MailUser: st.MailUser, MailPassSet: st.MailPass != nil}
+		GeoOn: st.GeoDB != "", GeoDB: st.GeoDB, WebUIMode: st.WebUIMode, WebUICountries: st.WebUICountries}
 	if tab == "guard" {
 		if d.Guard, err = s.guardSettingsData(r.Context()); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -140,7 +131,6 @@ func (s *Server) saveSMTP(w http.ResponseWriter, r *http.Request) {
 		// the scanner and geo panels below own their own columns: carry them over untouched
 		ScanSocket: cur.ScanSocket, ScanHour: cur.ScanHour, ScanNtfy: cur.ScanNtfy, ScanNtfyToken: cur.ScanNtfyToken,
 		GeoDB: cur.GeoDB, WebUIMode: cur.WebUIMode, WebUICountries: cur.WebUICountries,
-		MailToken: cur.MailToken, MailLMTP: cur.MailLMTP, MailTLS: cur.MailTLS, MailUser: cur.MailUser, MailPass: cur.MailPass,
 	}); err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return

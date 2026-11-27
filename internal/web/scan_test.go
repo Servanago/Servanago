@@ -293,7 +293,7 @@ func TestSettingsTabs(t *testing.T) {
 	if w := s.do(req{path: "/settings"}); w.Code != 303 || w.Header().Get("Location") != "/settings/email" {
 		t.Fatalf("index: %d %q", w.Code, w.Header().Get("Location"))
 	}
-	own := map[string]string{"email": "Email delivery", "scan": "Virus scanning", "notify": "Notifications", "guard": "Protection", "geo": "Country filter", "mail": "Mail bridge"}
+	own := map[string]string{"email": "Email delivery", "scan": "Virus scanning", "notify": "Notifications", "guard": "Protection", "geo": "Country filter"}
 	for tab, h2 := range own {
 		w := s.do(req{path: "/settings/" + tab})
 		body := w.Body.String()

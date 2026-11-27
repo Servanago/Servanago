@@ -91,12 +91,6 @@ type Server struct {
 
 	// Host stats (hoststats.go): the sampler the strip and its poll render.
 	hostSamples func(ctx context.Context) hostStats
-
-	// Mail bridge (mail.go): the Postmark base URL test hook and verify-watch pacing.
-	pmBase      string // empty = the real Postmark API (mail.go postmarkAdmin)
-	applyInline bool   // test seam: run the detached DNS/verify pass in the request goroutine
-	mailPoll    time.Duration
-	mailTries   int // verification checks the detached watch makes
 }
 
 func (s *Server) flash(msg string) {
@@ -114,10 +108,10 @@ func (s *Server) takeFlashes() []string {
 }
 
 func New(d Deps) *Server {
-	s := &Server{deps: d, pages: map[string]*template.Template{}, auth: newAuthn(), phpSettle: 3 * time.Second, phpPoll: 5 * time.Second, geo: geoip.New(), mailTries: 15, certKick: make(chan struct{}, 1)}
+	s := &Server{deps: d, pages: map[string]*template.Template{}, auth: newAuthn(), phpSettle: 3 * time.Second, phpPoll: 5 * time.Second, geo: geoip.New(), certKick: make(chan struct{}, 1)}
 	s.healthGet, s.sendMail = s.localHealthGet, s.smtpMail
 	s.hostSamples = s.realHostStats
-	for _, p := range []string{"dashboard", "login", "login_totp", "security", "users", "audit", "settings", "domains", "dns", "dnszone", "mail", "scan", "scanrun", "siteedit", "siteview", "snippets", "logs", "help", "php", "reference", "backups", "updates", "wafrules", "traffic", "bans", "alerts"} {
+	for _, p := range []string{"dashboard", "login", "login_totp", "security", "users", "audit", "settings", "domains", "dns", "dnszone", "scan", "scanrun", "siteedit", "siteview", "snippets", "logs", "help", "php", "reference", "backups", "updates", "wafrules", "traffic", "bans", "alerts"} {
 		s.pages[p] = template.Must(template.New(p).Funcs(helpFuncs).ParseFS(assets, "templates/layout.html", "templates/deletedlg.html", "templates/"+p+".html"))
 	}
 	if d.Apply != nil {
@@ -224,12 +218,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /settings/smtp", s.protected(s.saveSMTP))
 	mux.Handle("POST /settings/scan", s.protected(s.saveScan))
 	mux.Handle("POST /settings/geo", s.protected(s.saveGeo))
-	mux.Handle("POST /settings/mail", s.protected(s.saveMail))
-	mux.Handle("GET /mail", s.protected(s.mailPage))
-	mux.Handle("POST /mail/provision", s.protected(s.mailProvision))
-	mux.Handle("POST /mail/domains/{name}/verify", s.protected(s.mailDomainVerify))
-	mux.Handle("POST /mail/domains/{name}/lmtp", s.protected(s.saveDomainLMTP))
-	mux.Handle("POST /mail/domains/{name}/delete", s.protected(s.mailDomainRemove))
 	mux.Handle("GET /scan", s.protected(s.scanPage))
 	mux.Handle("GET /scan/runs/{id}", s.protected(s.scanRunPage))
 	mux.Handle("POST /scan/sites/{id}", s.protected(s.startScanSite))
@@ -321,9 +309,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /sites/{id}/dns/takeover", s.protected(s.takeOverDNS))
 	// /mcp authenticates with its own bearer token and carries no cookie, so the cookie-era CSRF check does not apply.
 	top := http.NewServeMux()
-	// The Postmark webhooks authenticate per domain with basic auth: no cookie, no CSRF.
-	top.Handle("POST /_mailbridge/hook/{name}", s.geoGuard(http.HandlerFunc(s.mailHook)))
-	top.Handle("POST /_mailbridge/events/{name}", s.geoGuard(http.HandlerFunc(s.mailEvents)))
 	top.Handle("/mcp", s.geoGuard(s.mcpHandler()))
 	top.Handle("/", s.geoGuard(s.csrf(mux)))
 	return top
@@ -338,7 +323,7 @@ type page struct {
 	LoggedIn   bool
 	Bare       bool   // sign-in pages: brand only, no app navigation
 	Nav        string // nav entry to mark current (see navFor)
-	ShowDNS    bool   // Cloudflare is configured: the DNS and Mail bridge entries appear
+	ShowDNS    bool   // Cloudflare is configured: the DNS entry appears
 	ShowScan   bool   // a clamd socket is set: the Scan entry appears
 	InMenu     bool   // the current page lives under the Menu button, not in the top bar
 	BackupWarn string
