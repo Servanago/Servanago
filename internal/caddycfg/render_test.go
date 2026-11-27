@@ -677,3 +677,38 @@ func TestWafRateLimitRenders(t *testing.T) {
 		t.Errorf("limit-only site loaded the CRS rules:\n%s", got)
 	}
 }
+
+// ServanaGo sets no proxy or server timeouts, so a long poll (a 15-minute Exchange connection) passes: Caddy's defaults
+// apply. A default added here later must be a conscious choice, not an accident (docs/sites.md, Timeouts).
+func TestRenderSetsNoProxyTimeouts(t *testing.T) {
+	px := with(site, func(r *store.Site) {
+		r.Stream = true
+		r.ExtraRoutes = "/poll=127.0.0.1:9100"
+	})
+	got, err := Render(State{[]store.Domain{dom}, []store.Site{px, asNode(site, "app", 8100, "")}}, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, c := range x {
+				switch k {
+				case "response_header_timeout", "read_timeout", "write_timeout", "dial_timeout", "read_header_timeout", "idle_timeout", "timeouts", "keep_alive", "max_idle_conns_per_host":
+					t.Errorf("rendered config sets %q: ServanaGo sets no proxy timeouts", k)
+				}
+				walk(c)
+			}
+		case []any:
+			for _, c := range x {
+				walk(c)
+			}
+		}
+	}
+	var v any
+	if err := json.Unmarshal(got, &v); err != nil {
+		t.Fatal(err)
+	}
+	walk(v)
+}

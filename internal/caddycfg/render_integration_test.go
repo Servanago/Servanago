@@ -5,11 +5,13 @@ import (
 	"crypto/tls"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/caddyserver/caddy/v2"
 	_ "github.com/servanago/servanago/internal/caddygeoip"
@@ -296,5 +298,36 @@ func TestPHPDirRedirectStaysSameOrigin(t *testing.T) {
 		if resp.StatusCode != 308 || loc == "" || strings.HasPrefix(loc, "//") || strings.Contains(loc, "://") {
 			t.Errorf("GET %s = %d Location %q; want a 308 to a same-origin reference", path, resp.StatusCode, loc)
 		}
+	}
+}
+
+// TestSlowUpstreamIsDeliveredIntact: a response the upstream holds for several seconds passes through a proxy site
+// untouched. It guards against anyone adding a default response timeout later; Caddy's idle_timeout (5 minutes by
+// default) applies between requests, not during one, so a long poll survives.
+func TestSlowUpstreamIsDeliveredIntact(t *testing.T) {
+	storage := caddytest.TempDir(t)
+	caddytest.Cleanup(t)
+	t.Cleanup(func() { _ = caddy.Stop() })
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(3 * time.Second)
+		_, _ = w.Write([]byte("held"))
+	}))
+	t.Cleanup(up.Close)
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(up.URL, "http://"))
+	n, _ := strconv.Atoi(port)
+	site := store.Site{ID: 3, Hostnames: []string{"slow.test"}, Scheme: "http", UpstreamHost: "127.0.0.1", UpstreamPort: n, Enabled: true}
+	o := opts()
+	o.Issuer = Internal
+	o.HTTPPort, o.HTTPSPort = caddytest.FreePort(t), caddytest.FreePort(t)
+	o.StoragePath = storage
+	b, err := Render(State{[]store.Domain{}, []store.Site{site}}, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := caddy.Load(b, false); err != nil {
+		t.Fatalf("caddy rejected the config: %v", err)
+	}
+	if status, body := caddytest.GetPath(t, o.HTTPSPort, "slow.test", "/"); status != 200 || body != "held" {
+		t.Fatalf("GET / = %d %q; want 200 held", status, body)
 	}
 }
