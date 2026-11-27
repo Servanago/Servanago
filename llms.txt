@@ -69,6 +69,7 @@ Read tools:
 - `runtime_report`: node, php-fpm versions, frankenphp, fcgiwrap found on the host.
 - `unit_status {id}`: state and recent journal lines of a node, php, frankenphp or cgi site.
 - `audit_tail {limit?}`: newest audit rows (default 20, at most 100).
+- `get_version` (read, 0.24.0): version, token scope (full|scoped), contract `api` integer, `capabilities` list.
 - `list_snippets`: snippet names, directives, sites using each.
 - `backup_status`, `list_backups {scope?}`, `plan_restore {id, archive}`: backup settings and latest results, archives, what a restore would do.
 - `list_dns_zones`: every Cloudflare zone the token sees: id, name, status.

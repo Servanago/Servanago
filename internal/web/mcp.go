@@ -977,5 +977,6 @@ func (s *Server) mcpServer(ip string) *mcp.Server {
 	s.addBackupTools(srv, ip, ro)
 	s.addGuardTools(srv, ip, ro)
 	s.addUpdateTools(srv, ip, ro)
+	s.addVersionTool(srv, "full", ro)
 	return srv
 }

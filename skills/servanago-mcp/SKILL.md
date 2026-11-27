@@ -24,7 +24,7 @@ One server-wide token, read and write, no scopes. A holder can create, change an
 ## Tools
 
 Read (safe, no side effects):
-- `list_sites`, `get_site`, `list_domains`, `runtime_report`, `unit_status`, `audit_tail`, `list_snippets`, `backup_status`, `list_backups`, `plan_restore`, and since 0.12.0 `list_dns_zones`, `list_dns_records`, and since 0.13.0 `list_scan`, and since 0.19.0 `check_update`.
+- `list_sites`, `get_site`, `list_domains`, `runtime_report`, `unit_status`, `audit_tail`, `list_snippets`, `backup_status`, `list_backups`, `plan_restore`, and since 0.12.0 `list_dns_zones`, `list_dns_records`, and since 0.13.0 `list_scan`, and since 0.19.0 `check_update`, and since 0.24.0 `get_version` (version, token scope, contract `api`, `capabilities`; works with either token).
 
 Write (each runs the UI's own handlers: same validation, apply path, DNS, runtime setup, audit):
 - Sites: `create_site`, `update_site`, `set_site_enabled`, `delete_site` (see `servanago-sites`).
