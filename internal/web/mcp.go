@@ -460,7 +460,6 @@ func (s *Server) mcpServer(ip string) *mcp.Server {
 			}
 			v := viewOf(x)
 			rows, rerr := s.deps.Store.ListSiteDNS(ctx, in.ID)
-			println("DBG get_site rows:", fmt.Sprint(rows))
 			for _, r := range rows {
 				v.DNS = append(v.DNS, dnsViewOf(r))
 			}
