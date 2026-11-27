@@ -146,13 +146,21 @@ func TestMCPScopedContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string]error{
-		"duplicate_hostname":    call(t, scoped, "create_site", dup, nil),
-		"unmarked_notes":        call(t, scoped, "create_site", proxyArgs("u.example.com", "plain"), nil),
-		"non_loopback_upstream": call(t, scoped, "create_site", func() map[string]any { x := proxyArgs("n.example.com", scopedPrefix+"x"); x["upstream_host"] = "10.1.1.1"; return x }(), nil),
-		"non_proxy_kind":        call(t, scoped, "create_site", func() map[string]any { x := proxyArgs("k.example.com", scopedPrefix+"x"); x["kind"] = "static"; return x }(), nil),
-		"extra_field":           call(t, scoped, "create_site", func() map[string]any { x := proxyArgs("e.example.com", scopedPrefix+"x"); x["waf"] = "crs"; return x }(), nil),
-		"site_not_found":        call(t, scoped, "get_site", map[string]any{"id": 987654}, nil),
-		"unknown_tool":          call(t, mcpSession(t, s, scopedToken), "list_domains", nil, nil),
+		"duplicate_hostname": call(t, scoped, "create_site", dup, nil),
+		"unmarked_notes":     call(t, scoped, "create_site", proxyArgs("u.example.com", "plain"), nil),
+		"non_loopback_upstream": call(t, scoped, "create_site", func() map[string]any {
+			x := proxyArgs("n.example.com", scopedPrefix+"x")
+			x["upstream_host"] = "10.1.1.1"
+			return x
+		}(), nil),
+		"non_proxy_kind": call(t, scoped, "create_site", func() map[string]any {
+			x := proxyArgs("k.example.com", scopedPrefix+"x")
+			x["kind"] = "static"
+			return x
+		}(), nil),
+		"extra_field":    call(t, scoped, "create_site", func() map[string]any { x := proxyArgs("e.example.com", scopedPrefix+"x"); x["waf"] = "crs"; return x }(), nil),
+		"site_not_found": call(t, scoped, "get_site", map[string]any{"id": 987654}, nil),
+		"unknown_tool":   call(t, mcpSession(t, s, scopedToken), "list_domains", nil, nil),
 	}
 	for name, sub := range errs {
 		if err := cases[name]; err == nil || !strings.Contains(err.Error(), sub) {
