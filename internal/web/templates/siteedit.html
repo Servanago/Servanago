@@ -252,6 +252,9 @@
 <label>Extra routes (one per line, path=dial) <textarea name="extra_routes" rows="3" placeholder="/cryptpad_websocket=127.0.0.1:3303" aria-describedby="hint-extra_routes">{{.Site.ExtraRoutes}}</textarea></label>
 {{hintid "extra_routes"}}
 {{end}}
+{{if .CertDir}}<input type="hidden" name="cert_export_form" value="1">
+<label><input type="checkbox" name="cert_export"{{if .Site.CertExport}} checked{{end}} aria-describedby="hint-cert_export"> Export certificate to <code>{{.CertDir}}</code></label>
+{{hintid "cert_export"}}{{if .CertState}}<p class="sect-note">{{.CertState}}</p>{{end}}{{end}}
 <label>Notes <textarea name="notes" rows="4" maxlength="10000" aria-describedby="hint-notes">{{.Site.Notes}}</textarea></label>
 {{hintid "notes"}}
 </section>

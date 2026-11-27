@@ -500,6 +500,9 @@ func (s *Server) readSiteForm(r *http.Request, base store.Site) (store.Site, []s
 	if _, ok := r.PostForm["tls_skip_verify"]; ok {
 		base.TLSSkipVerify = in.TLSSkipVerify
 	}
+	if _, ok := r.PostForm["cert_export_form"]; ok { // the marker says the form carries the checkbox (an unchecked box posts nothing)
+		base.CertExport = r.PostForm.Get("cert_export") != ""
+	}
 	if _, ok := r.PostForm["extra_routes"]; ok {
 		base.ExtraRoutes = in.ExtraRoutes
 	}
@@ -770,6 +773,8 @@ type siteEditForm struct {
 	Active      string        // the tab rail's selected name: always "settings" for the editor
 	HostLines   string        // the Hostnames box: one per line, primary first
 	DNSOn       bool          // Cloudflare is configured; otherwise the DNS record fields are hidden
+	CertDir     string        // the certificate export directory; "" = export is off and the checkbox is hidden
+	CertState   string        // what the last export did for this site's hostnames
 	GateACL     string        // textarea content of the allowlist on the add form
 	Grants      []store.Grant // the access rows of an existing site
 	MailOK      bool          // email delivery and the session key work; otherwise the gate section is shown disabled
@@ -855,6 +860,10 @@ func (s *Server) siteEditPage(w http.ResponseWriter, r *http.Request, rt store.S
 		MailOK: s.gateUsable(), ServerIP: s.deps.Cfg.HostIP, PHPVersions: phpVersionOpts(rep.PHP, rt.FPMVersion), PHPExt: extOptsIn(rt.PHPExtensions, pinnedBuild(rep, rt.FPMVersion)), Node: rep.Node, Franken: rep.Franken, FCGIWrap: rep.FCGIWrap}
 	if form.Site.Kind == "" {
 		form.Site.Kind = "proxy"
+	}
+	form.CertDir = s.deps.Cfg.CertExportDir
+	if edit && rt.CertExport {
+		form.CertState, _, _ = s.certSiteState(rt)
 	}
 	form.Page = rt.Page
 	if form.Page.Status == 0 {

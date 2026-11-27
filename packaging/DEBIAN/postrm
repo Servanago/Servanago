@@ -6,5 +6,7 @@ if [ "${1:-}" = purge ]; then
     if id servanago >/dev/null 2>&1; then
         userdel servanago || true
     fi
+    # Exported certificate files go with the package; the directory and the certs group stay (other services may use them).
+    rm -f /var/lib/servanago-certs/*.crt /var/lib/servanago-certs/*.key /var/lib/servanago-certs/.servanago-export.json
     # /var/lib/servanago keeps the database and certificates until deleted by hand.
 fi

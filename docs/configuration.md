@@ -28,6 +28,10 @@ ServanaGo is configured through environment variables (the package reads `/etc/s
 | `SERVANAGO_MCP_TOKEN` | no | At least 32 characters (`openssl rand -hex 32`). Turns on the MCP endpoint; unset means `/mcp` does not exist. Read at start. |
 | `SERVANAGO_MCP_PUBLIC` | no | Default `false`: `/mcp` then answers only the local `servanago mcp` relay and the public URL gives 404. `true` lets remote clients through Caddy. |
 | `SERVANAGO_MCP_ALLOWLIST` | no | Comma-separated IPs or CIDRs. With `SERVANAGO_MCP_PUBLIC=true`, only these remote addresses reach `/mcp` (others get 404, before the token is checked). Unset: any address. |
+| `SERVANAGO_MCP_SCOPED_TOKEN` | no | At least 32 characters, different from `SERVANAGO_MCP_TOKEN`. A second MCP token (0.24.0) limited to sites whose notes start with `SERVANAGO_MCP_SCOPE_PREFIX`; see [MCP](mcp.md#scoped-token). Either token alone turns `/mcp` on. |
+| `SERVANAGO_MCP_SCOPE_PREFIX` | no | Default `managed by postmark2jmap @ ` (an environment value is trimmed). At least 8 characters, no line breaks. The notes marker of the scoped token's sites. |
+| `SERVANAGO_MCP_SCOPED_DOMAINS` | no | Comma-separated domains. Recommended with the scoped token: its hostnames must equal or sit under one of them. |
+| `SERVANAGO_CERT_EXPORT_DIR` | no | Default `/var/lib/servanago-certs`; `off` disables. Where sites that opt in get `<host>.crt` (full chain) and `<host>.key` copied (0.24.0). Must be an absolute path outside `DATA_DIR`. The package creates it `2750 servanago:certs`. |
 
 See [MCP and command line](mcp.md).
 

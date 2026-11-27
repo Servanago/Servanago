@@ -90,6 +90,7 @@ type siteArgs struct {
 	RLRequests    *int64    `json:"rl_requests,omitempty" jsonschema:"rate limit: requests per client IP per window; 0 turns it off, leaving it out keeps the stored one"`
 	RLWindow      *string   `json:"rl_window,omitempty" jsonschema:"rate limit window: 1m | 5m | 1h"`
 	RLPaths       *string   `json:"rl_paths,omitempty" jsonschema:"rate limit scope: one path prefix per line (/login); \"\" = the whole site; leaving it out keeps the stored ones"`
+	CertExport    *bool     `json:"cert_export,omitempty" jsonschema:"copy this site's certificates (every hostname) into the export directory for other services on the host; leaving it out keeps the stored setting"`
 	Notes         *string   `json:"notes,omitempty" jsonschema:"admin notes shown on the Reference page, plain text, at most 10,000 characters; \"\" clears them, leaving it out keeps the stored ones"`
 	guardArgs
 }
@@ -135,6 +136,10 @@ func (a siteArgs) overlay(v url.Values) {
 	str("record_ip6", a.RecordIPv6)
 	flag("enabled", a.Enabled)
 	flag("tls_skip_verify", a.TLSSkipVerify)
+	if a.CertExport != nil {
+		v.Set("cert_export_form", "1")
+		flag("cert_export", a.CertExport)
+	}
 	if a.Snippets != nil {
 		if len(*a.Snippets) == 0 {
 			v["snippets"] = []string{""} // the empty sentinel the snippets form posts to clear
@@ -236,7 +241,8 @@ func (s *Server) formOf(ctx context.Context, cur store.Site) url.Values {
 	if cur.MaxBody > 0 {
 		v.Set("max_body", config.FormatSize(cur.MaxBody))
 	}
-	for k, on := range map[string]bool{"enabled": cur.Enabled, "stream": cur.Stream, "tls_skip_verify": cur.TLSSkipVerify} {
+	v.Set("cert_export_form", "1")
+	for k, on := range map[string]bool{"enabled": cur.Enabled, "stream": cur.Stream, "tls_skip_verify": cur.TLSSkipVerify, "cert_export": cur.CertExport} {
 		if on {
 			v.Set(k, "on")
 		}
@@ -318,6 +324,9 @@ type siteView struct {
 	Snippets      []string        `json:"snippets,omitempty"`
 	Notes         string          `json:"notes,omitempty"`
 	ExtraRoutes   string          `json:"extra_routes,omitempty"`
+	CertExport    bool            `json:"cert_export"`
+	CertState     string          `json:"cert_export_state,omitempty"` // get_site only: off | pending | exported
+	CertNotAfter  string          `json:"cert_not_after,omitempty"`    // get_site only: earliest expiry of the exported hostnames
 	RecordIP      string          `json:"record_ip,omitempty"`
 	RecordIPv6    string          `json:"record_ip6,omitempty"`
 	DNS           []dnsView       `json:"dns,omitempty"`
@@ -341,7 +350,7 @@ func dnsViewOf(x store.DNSRecord) dnsView {
 // viewOf drops every secret: the basic-auth hash never leaves the process.
 func viewOf(x store.Site) siteView {
 	v := siteView{ID: x.ID, Slug: x.Slug, Kind: x.Kind, Hostnames: x.Hostnames, Enabled: x.Enabled, StaticRoot: x.StaticRoot,
-		StartCommand: x.StartCommand, FPMVersion: x.FPMVersion, Allowlist: x.Allowlist, GateMode: x.GateMode, BasicAuth: x.BasicUser != "", Snippets: x.Snippets, Notes: x.Notes, ExtraRoutes: x.ExtraRoutes, RecordIP: x.RecordIP, RecordIPv6: x.RecordIP6, UpdatedAt: x.UpdatedAt,
+		StartCommand: x.StartCommand, FPMVersion: x.FPMVersion, Allowlist: x.Allowlist, GateMode: x.GateMode, BasicAuth: x.BasicUser != "", Snippets: x.Snippets, Notes: x.Notes, ExtraRoutes: x.ExtraRoutes, CertExport: x.CertExport, RecordIP: x.RecordIP, RecordIPv6: x.RecordIP6, UpdatedAt: x.UpdatedAt,
 		CountryMode: x.CountryMode, Countries: x.Countries, Waf: x.Waf, WafMode: x.WafMode, WafDirectives: x.WafDirectives, RLRequests: x.RLRequests, RLWindow: x.RLWindow, RLPaths: x.RLPaths}
 	v.Protection = protectionOf(x)
 	switch {
@@ -459,6 +468,7 @@ func (s *Server) mcpServer(ip string) *mcp.Server {
 				return nil, siteView{}, err
 			}
 			v := viewOf(x)
+			v.CertState, v.CertNotAfter = s.certMCPState(x)
 			rows, rerr := s.deps.Store.ListSiteDNS(ctx, in.ID)
 			for _, r := range rows {
 				v.DNS = append(v.DNS, dnsViewOf(r))

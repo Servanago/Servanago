@@ -27,7 +27,7 @@ func TestSystemdUnit(t *testing.T) {
 		"CapabilityBoundingSet=CAP_NET_BIND_SERVICE",
 		"Restart=on-failure",
 		"WantedBy=multi-user.target",
-		`ReadWritePaths=/var/lib/servanago /var/log/servanago`,
+		`ReadWritePaths=/var/lib/servanago /var/log/servanago -/var/lib/servanago-certs`,
 	} {
 		if !strings.Contains(u, want) {
 			t.Errorf("unit missing %q", want)
@@ -135,7 +135,7 @@ func runMaintainer(t *testing.T, runDir, script, active string, args ...string) 
 	stubs := map[string]string{
 		"systemctl": "echo \"$*\" >> " + log + "\n" +
 			"if [ \"$1\" = is-active ]; then case \" $FAKE_ACTIVE \" in *\" $3 \"*) exit 0;; esac; exit 3; fi\n",
-		"id": "exit 0", "install": "exit 0", "chown": "exit 0", "chmod": "exit 0", "useradd": "exit 0",
+		"id": "exit 0", "install": "exit 0", "chown": "exit 0", "chmod": "exit 0", "useradd": "exit 0", "getent": "exit 0", "groupadd": "exit 0", "usermod": "exit 0",
 	}
 	for name, body := range stubs {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {

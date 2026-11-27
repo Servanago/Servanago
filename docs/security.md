@@ -51,3 +51,7 @@ What is verified and what is trusted: see [PHP built from source](php.md#what-is
 ## Upgrades
 
 The helper has one action that installs software as root: `update-start`. It takes a version number and a user name, nothing else. The helper downloads the release manifest (`latest.json`) and its signature from the project's GitHub release itself, checks the Ed25519 signature against the public keys compiled into the binary, and refuses a manifest that is unsigned, signed by another key, for a different version than the one asked for, not newer than the running version, or whose package address is anything other than the release's own. A build from source (no version) never upgrades. A leaked release key is revoked by shipping a release, signed with that key, that no longer lists it. See [Releasing](RELEASING.md#signing-key).
+
+## Certificate export
+
+A site that opts in has its private keys copied to `SERVANAGO_CERT_EXPORT_DIR` (default `/var/lib/servanago-certs`, group `certs`, mode `2750`). Everyone in the `certs` group can read every exported key: keep the group to the services that need it, and set `SERVANAGO_CERT_EXPORT_DIR=off` if you want no copies at all. ServanaGo refuses a directory that is a symlink, not owned by its user or accessible to "other", never writes outside it and only deletes the files its manifest lists.

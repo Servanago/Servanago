@@ -42,6 +42,7 @@ Check `runtime_report` first: Node, php-fpm, frankenphp and fcgiwrap are detecte
 
 - `snippets`: `[]` detaches all; leaving it out keeps the stored ones.
 - `extra_routes`: `""` clears; leaving it out keeps them. `get_site` returns them.
+- `cert_export` (0.24.0): `true` copies the site's certificates (all hostnames) to the export directory; leaving it out keeps the stored setting. `get_site` returns `cert_export`, `cert_export_state` (`off` | `pending` | `exported`) and `cert_not_after`. Capability `cert_export` in `get_version`.
 - `notes`: `""` clears; leaving it out keeps them.
 - `allowlist`: empty keeps the stored list.
 

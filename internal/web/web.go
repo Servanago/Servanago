@@ -73,7 +73,9 @@ type Server struct {
 	geoRule    atomic.Value // geoRule (geoguard.go); set at start and by the settings save
 
 	backupWarn atomic.Value // string; stale or failed backups for the banner (backups.go)
-	downloads  sync.Map     // one-use archive download links: token -> downloadGrant
+	certState  atomic.Value // certState; the last certificate export (certexport.go)
+	certKick   chan struct{}
+	downloads  sync.Map // one-use archive download links: token -> downloadGrant
 
 	flashMu sync.Mutex
 	flashes []string // one-time notices shown on the next page render
@@ -112,7 +114,7 @@ func (s *Server) takeFlashes() []string {
 }
 
 func New(d Deps) *Server {
-	s := &Server{deps: d, pages: map[string]*template.Template{}, auth: newAuthn(), phpSettle: 3 * time.Second, phpPoll: 5 * time.Second, geo: geoip.New(), mailTries: 15}
+	s := &Server{deps: d, pages: map[string]*template.Template{}, auth: newAuthn(), phpSettle: 3 * time.Second, phpPoll: 5 * time.Second, geo: geoip.New(), mailTries: 15, certKick: make(chan struct{}, 1)}
 	s.healthGet, s.sendMail = s.localHealthGet, s.smtpMail
 	s.hostSamples = s.realHostStats
 	for _, p := range []string{"dashboard", "login", "login_totp", "security", "users", "audit", "settings", "domains", "dns", "dnszone", "mail", "scan", "scanrun", "siteedit", "siteview", "snippets", "logs", "help", "php", "reference", "backups", "updates", "wafrules", "traffic", "bans", "alerts"} {
@@ -340,6 +342,7 @@ type page struct {
 	ShowScan   bool   // a clamd socket is set: the Scan entry appears
 	InMenu     bool   // the current page lives under the Menu button, not in the top bar
 	BackupWarn string
+	CertWarn   string // the certificate export failed (certexport.go)
 	Data       any
 }
 
@@ -377,6 +380,7 @@ func (s *Server) render(w http.ResponseWriter, name string, status int, p page) 
 	p.Flash = s.takeFlashes()
 	if !p.Bare {
 		p.BackupWarn = s.backupWarnText()
+		p.CertWarn = s.certExportState().Err
 	}
 	if s.startupErr != nil {
 		if err := s.startupErr(); err != nil {

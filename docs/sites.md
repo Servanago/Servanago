@@ -138,3 +138,17 @@ Since 0.22.0 ServanaGo records every request per site and can defend a site with
 **Failover and pages.** A proxy site takes extra `host:port` backends: requests rotate across all of them and one that fails is skipped for 30 seconds. **Check connection** (a button on the proxy fields, `run_upstream_check` over MCP) tests DNS, TCP and TLS without saving and names the failing stage.
 
 **Alerts** (`/alerts`). Destinations: ntfy, a signed webhook (JSON with `X-ServanaGo-Timestamp` and `X-ServanaGo-Signature: sha256=` over `timestamp.body` with your key; the way to reach Slack, Discord, Mattermost or Teams through a relay), email (uses Settings, Email delivery), Pushover and SMS through Twilio. Each destination picks the events it hears (under-attack on and off, bans, a full waiting room, backend down or up, x402 trouble, virus scans, failed backups); a site may name its own destinations. One attempt of up to five seconds is made; the last error shows on the destination. Webhooks must be https and nothing goes to private addresses. The ntfy topics that used to live under Settings and Backups became the destinations *ntfy: scan* and *ntfy: backup* when you upgraded.
+
+## Certificate export
+
+A site's **Export certificate** checkbox (editor, Behaviour; MCP `cert_export`, 0.24.0) copies the certificates Caddy holds for all of the site's hostnames into `SERVANAGO_CERT_EXPORT_DIR` (default `/var/lib/servanago-certs`) as `<host>.crt` (full chain) and `<host>.key`, mode 0640, group `certs`. Another service on the host, whose user is in that group, loads them. Wildcard hostnames are skipped; a wildcard certificate that covers an exported hostname is used when it lasts longest.
+
+- Runs at start, after every applied change and every 15 minutes. A file is rewritten only when its content changes, so modification times move on renewal only. Audit: `cert.exported` (hostname and expiry, never material).
+- Files are written to a temporary name and renamed, `.crt` after `.key`: a reader that sees a new `.crt` with the old `.key` for a moment must check that the pair matches and keep its old configuration until it does.
+- `.servanago-export.json` lists what ServanaGo wrote; turning export off, disabling or deleting the site, or removing a hostname deletes only the files it lists.
+- The directory must be a real directory owned by the servanago user with no access for "other"; otherwise export stops and a banner says why.
+- Not part of the panel backup: it is derived data.
+
+## Timeouts
+
+ServanaGo sets no proxy timeouts, so a long poll (such as a 15-minute Exchange connection) passes. Caddy's `idle_timeout` (5 minutes by default) applies between requests, not during one. A hostname proxied by Cloudflare (orange cloud) is cut at 100 seconds by Cloudflare itself; ServanaGo writes DNS-only records.

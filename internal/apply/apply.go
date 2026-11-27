@@ -27,6 +27,8 @@ type Service struct {
 	startupErr error
 	// lastGood holds the last successfully loaded config; startup prefers it over bootstrap-only.
 	lastGood string
+	// OnApplied, when set, is called after every committed change (the certificate export syncs then).
+	OnApplied func()
 }
 
 func New(s *store.Store, o caddycfg.Options) *Service {
@@ -106,6 +108,9 @@ func (s *Service) Mutate(ctx context.Context, fn func(tx *store.Store) error) er
 		s.audit(ctx, "config.rejected")
 	} else if err == nil && loaded {
 		s.audit(ctx, "config.changed")
+		if s.OnApplied != nil {
+			s.OnApplied()
+		}
 	}
 	if err != nil && loaded {
 		// Commit failed after a successful Load: put Caddy back in line with the DB.

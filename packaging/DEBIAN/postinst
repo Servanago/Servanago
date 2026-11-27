@@ -7,6 +7,11 @@ if ! id servanago >/dev/null 2>&1; then
     useradd --system --home-dir /var/lib/servanago --no-create-home --shell /usr/sbin/nologin servanago
 fi
 install -d -m 0750 -o servanago -g servanago /var/lib/servanago /var/log/servanago
+# Certificate export (SERVANAGO_CERT_EXPORT_DIR): a group for the services that read the exported keys, and a
+# setgid directory outside the data directory. An existing directory is never changed.
+getent group certs >/dev/null || groupadd --system certs
+usermod -aG certs servanago
+[ -d /var/lib/servanago-certs ] || install -d -m 2750 -o servanago -g certs /var/lib/servanago-certs
 chown root:servanago /etc/servanago/servanago.env
 chmod 0640 /etc/servanago/servanago.env
 
