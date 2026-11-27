@@ -1,0 +1,9 @@
+{
+  "duplicate_hostname": "already belongs to a site",
+  "unmarked_notes": "must start with",
+  "non_loopback_upstream": "not permitted for this token",
+  "non_proxy_kind": "not permitted for this token",
+  "extra_field": "unexpected additional properties",
+  "site_not_found": "not found",
+  "unknown_tool": "unknown tool"
+}

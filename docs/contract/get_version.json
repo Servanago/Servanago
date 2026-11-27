@@ -1,0 +1,9 @@
+{
+  "api": 1,
+  "capabilities": [
+    "scoped_token",
+    "cert_export"
+  ],
+  "scope": "scoped",
+  "version": "dev"
+}

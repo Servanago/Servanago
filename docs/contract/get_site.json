@@ -1,0 +1,27 @@
+{
+  "basic_auth": false,
+  "cert_export": true,
+  "cert_export_state": "pending",
+  "dns": [
+    {
+      "content": "192.0.2.10",
+      "family": "A",
+      "hostname": "mail.example.com",
+      "state": "synced"
+    }
+  ],
+  "enabled": true,
+  "hostnames": [
+    "mail.example.com"
+  ],
+  "id": 1,
+  "kind": "proxy",
+  "notes": "managed by postmark2jmap @ mail.example.com",
+  "protection": {
+    "ban_on": false,
+    "queue_on": false
+  },
+  "slug": "mail",
+  "updated_at": "2026-11-27T18:25:58Z",
+  "upstream": "127.0.0.1:8080"
+}
