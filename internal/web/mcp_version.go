@@ -12,7 +12,7 @@ import (
 const mcpAPI = 1
 
 // mcpCapabilities lists what this build ships; each feature adds its name in the commit that adds the feature.
-var mcpCapabilities = []string{"cert_export"}
+var mcpCapabilities = []string{"scoped_token", "cert_export"}
 
 type versionView struct {
 	Version      string   `json:"version"`

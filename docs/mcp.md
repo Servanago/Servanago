@@ -19,7 +19,7 @@ Clients that only speak stdio run `servanago mcp`, which relays to the local end
 - `update_site` changes only the fields passed; the rest, including snippets, extra routes, notes and the access controls, keep their stored values. `get_site` returns snippets, extra routes, notes and the DNS rows.
 - Writes run the UI's own handlers, so validation, the apply path, DNS and audit are the same. The audit actor is `mcp token`.
 
-**One token, read and write, no scopes and no per-person audit.** A leaked token can create, change and delete sites: treat it like an administrator password. Gate credentials, basic-auth passwords and upload limits are UI-only. The panel is never restored over MCP.
+**The full token is one token, read and write, with no per-person audit.** (A second, [scoped token](#scoped-token) exists since 0.24.0.) A leaked token can create, change and delete sites: treat it like an administrator password. Gate credentials, basic-auth passwords and upload limits are UI-only. The panel is never restored over MCP.
 
 ### Claude Code
 
@@ -36,6 +36,16 @@ claude mcp add servanago -s user --transport http https://<SERVANAGO_HOST>/mcp \
 
 - `-s user` makes the server available in every project of yours; without it, the scope is the current project. Remove with `claude mcp remove servanago -s user`; `claude mcp list` shows whether it connects.
 - The HTTP form single-quotes the header on purpose: Claude Code stores the literal `${SERVANAGO_MCP_TOKEN}` and expands it from the environment at connect time. Quoting it double-quoted instead bakes the token itself into `~/.claude.json` — avoid, and treat that file as a secret either way.
+
+### Scoped token
+
+`SERVANAGO_MCP_SCOPED_TOKEN` (0.24.0, 32+ characters, different from `SERVANAGO_MCP_TOKEN`; either token alone turns `/mcp` on) is for an integration that provisions its own sites, such as postmark2jmap. It sees only sites whose **notes start with** `SERVANAGO_MCP_SCOPE_PREFIX` (default `managed by postmark2jmap @ `) and has seven tools: `get_version`, `list_sites`, `get_site`, `create_site`, `update_site`, `delete_site`, `resync_dns`. Every other tool answers "unknown tool".
+
+- `create_site` takes only `hostnames`, `kind` (`proxy`), `scheme`, `upstream_host` (loopback only: `127.0.0.0/8`, `::1`, `localhost`), `upstream_port`, `enabled`, `record_ip`, `record_ip6`, `notes` (required, must start with the prefix) and `cert_export`; any other field is refused. `update_site` takes the same fields; `notes`, when passed, must keep the prefix, and the kind cannot change.
+- An out-of-scope or missing site id gives the same `site N not found`.
+- With `SERVANAGO_MCP_SCOPED_DOMAINS` set (recommended), its hostnames must equal or sit under one of those domains. Domains, DNS zones and records, snippets, backups, updates and every other tool are not available; `take_dns` is not exposed.
+- Audit actor: `mcp token (scoped)`. A wrong token of either kind spends the same sign-in throttle.
+- `get_version` returns `scope: "scoped"` and the `capabilities` (`scoped_token`, `cert_export`) a client should check.
 
 ## Command line
 

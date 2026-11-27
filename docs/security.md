@@ -55,3 +55,7 @@ The helper has one action that installs software as root: `update-start`. It tak
 ## Certificate export
 
 A site that opts in has its private keys copied to `SERVANAGO_CERT_EXPORT_DIR` (default `/var/lib/servanago-certs`, group `certs`, mode `2750`). Everyone in the `certs` group can read every exported key: keep the group to the services that need it, and set `SERVANAGO_CERT_EXPORT_DIR=off` if you want no copies at all. ServanaGo refuses a directory that is a symlink, not owned by its user or accessible to "other", never writes outside it and only deletes the files its manifest lists.
+
+## The scoped MCP token
+
+A leaked `SERVANAGO_MCP_SCOPED_TOKEN` can create, change and delete proxy sites that point to loopback and carry the notes marker, and resync their DNS, and nothing else: no domains, zones, DNS records, snippets, backups, updates or other sites. Without `SERVANAGO_MCP_SCOPED_DOMAINS` it can still claim any free hostname on the host, so set that list. It cannot change a site's notes so as to leave its scope, but an administrator can mark any site with the prefix by hand and thereby put it in scope.

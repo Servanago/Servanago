@@ -28,11 +28,30 @@ import (
 // mcpActor is not a valid username, so an MCP change cannot be mistaken for an administrator's.
 var mcpActor = store.User{Username: "mcp token"}
 
+// mcpScopedActor audits what the scoped token did, apart from the full token's changes.
+var mcpScopedActor = store.User{Username: "mcp token (scoped)"}
+
+// scopedKey marks a request (or a tool's context) as made with the scoped token.
+type scopedKey struct{}
+
+func actorOf(ctx context.Context) store.User {
+	if ctx.Value(scopedKey{}) != nil {
+		return mcpScopedActor
+	}
+	return mcpActor
+}
+
 // mcpHandler serves Streamable HTTP in stateless mode: every POST stands alone, which is all a bridge or an
 // agent needs and keeps no per-session state to leak or expire.
 func (s *Server) mcpHandler() http.Handler {
 	token := sha256.Sum256([]byte(s.deps.Cfg.MCPToken))
-	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server { return s.mcpServer(clientIP(r)) },
+	scopedToken := sha256.Sum256([]byte(s.deps.Cfg.MCPScopedToken))
+	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		if r.Context().Value(scopedKey{}) != nil {
+			return s.mcpScopedServer(clientIP(r))
+		}
+		return s.mcpServer(clientIP(r))
+	},
 		// The SDK's localhost guard refuses a non-local Host from a loopback peer, which is every request via Caddy.
 		// The bearer token covers what it protects against: a rebinding page cannot send it.
 		&mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})
@@ -41,12 +60,14 @@ func (s *Server) mcpHandler() http.Handler {
 		// calls the loopback listener directly, so it passes without the flag.
 		public := !loopbackPeer(r) || r.Header.Get("X-Forwarded-For") != ""
 		// The allowlist is checked before the token, so a caller outside it learns nothing and spends no throttle.
-		if s.deps.Cfg.MCPToken == "" || (public && (!s.deps.Cfg.MCPPublic || !s.deps.Cfg.MCPAllowed(clientIP(r)))) {
+		if (s.deps.Cfg.MCPToken == "" && s.deps.Cfg.MCPScopedToken == "") || (public && (!s.deps.Cfg.MCPPublic || !s.deps.Cfg.MCPAllowed(clientIP(r)))) {
 			http.NotFound(w, r)
 			return
 		}
 		got := sha256.Sum256([]byte(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")))
-		if subtle.ConstantTimeCompare(got[:], token[:]) != 1 {
+		isFull := subtle.ConstantTimeCompare(got[:], token[:]) == 1 && s.deps.Cfg.MCPToken != ""
+		isScoped := subtle.ConstantTimeCompare(got[:], scopedToken[:]) == 1 && s.deps.Cfg.MCPScopedToken != ""
+		if !isFull && !isScoped {
 			if !s.auth.attempt(clientIP(r)) { // the login throttle: a wrong token spends one of the IP's attempts
 				http.Error(w, "too many attempts", http.StatusTooManyRequests)
 				return
@@ -54,6 +75,9 @@ func (s *Server) mcpHandler() http.Handler {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="servanago"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
+		}
+		if !isFull { // the scoped token never reaches the full tool set, even when both tokens are configured
+			r = r.WithContext(context.WithValue(r.Context(), scopedKey{}, true))
 		}
 		h.ServeHTTP(w, r)
 	})
@@ -273,7 +297,7 @@ func (s *Server) mcpRun(ctx context.Context, ip string, h http.HandlerFunc, meth
 	r.RemoteAddr = net.JoinHostPort(ip, "0")
 	r.SetPathValue("id", strconv.FormatInt(id, 10))
 	w := httptest.NewRecorder()
-	h(w, withUser(r, mcpActor))
+	h(w, withUser(r, actorOf(ctx)))
 	return s.mcpAnswer(w)
 }
 
@@ -287,7 +311,7 @@ func (s *Server) mcpRunPath(ctx context.Context, ip string, h http.HandlerFunc, 
 		r.SetPathValue(kv[0], kv[1])
 	}
 	w := httptest.NewRecorder()
-	h(w, withUser(r, mcpActor))
+	h(w, withUser(r, actorOf(ctx)))
 	return s.mcpAnswer(w)
 }
 
