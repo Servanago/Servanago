@@ -281,3 +281,44 @@ func TestMCPAllowlist(t *testing.T) {
 		t.Fatalf("bad entry: %v", err)
 	}
 }
+
+func TestCertExportDirSetting(t *testing.T) {
+	c, err := Load(env(valid()))
+	if err != nil || c.CertExportDir != "/var/lib/servanago-certs" {
+		t.Fatalf("default = %q, %v", c.CertExportDir, err)
+	}
+	if c, err = Load(env(with("SERVANAGO_CERT_EXPORT_DIR", "off"))); err != nil || c.CertExportDir != "" {
+		t.Fatalf("off = %q, %v", c.CertExportDir, err)
+	}
+	for _, bad := range []string{"relative/dir", "/", "/var/lib/servanago/certs", "/etc/certs", "/srv/../certs"} {
+		if _, err := Load(env(with("SERVANAGO_CERT_EXPORT_DIR", bad))); err == nil || !strings.Contains(err.Error(), "SERVANAGO_CERT_EXPORT_DIR") {
+			t.Errorf("%q accepted: %v", bad, err)
+		}
+	}
+}
+
+func TestScopedMCPTokenSettings(t *testing.T) {
+	tok := strings.Repeat("s", 32)
+	m := with("SERVANAGO_MCP_SCOPED_TOKEN", tok)
+	c, err := Load(env(m))
+	if err != nil || c.MCPScopePrefix != "managed by postmark2jmap @ " || len(c.MCPScopedDomains) != 0 {
+		t.Fatalf("defaults: %+v %v", c, err)
+	}
+	m["SERVANAGO_MCP_SCOPED_DOMAINS"] = " Mail.Example.com, .example.org "
+	if c, _ = Load(env(m)); len(c.MCPScopedDomains) != 2 || c.MCPScopedDomains[0] != "mail.example.com" || c.MCPScopedDomains[1] != "example.org" {
+		t.Fatalf("domains %v", c.MCPScopedDomains)
+	}
+	for name, bad := range map[string]map[string]string{
+		"short":  with("SERVANAGO_MCP_SCOPED_TOKEN", "short"),
+		"same":   {"SERVANAGO_MCP_TOKEN": tok, "SERVANAGO_MCP_SCOPED_TOKEN": tok},
+		"prefix": {"SERVANAGO_MCP_SCOPED_TOKEN": tok, "SERVANAGO_MCP_SCOPE_PREFIX": "abc"},
+	} {
+		m := valid()
+		for k, v := range bad {
+			m[k] = v
+		}
+		if _, err := Load(env(m)); err == nil || !strings.Contains(err.Error(), "SERVANAGO_MCP_SCOPE") {
+			t.Errorf("%s accepted: %v", name, err)
+		}
+	}
+}

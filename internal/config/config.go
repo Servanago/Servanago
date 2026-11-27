@@ -36,6 +36,10 @@ type Config struct {
 	HTTPSPort          int
 	SecretKey          string         // seals TOTP seeds at rest; empty = TOTP enrollment off
 	MCPToken           string         // bearer token for /mcp; empty = the MCP endpoint is off
+	MCPScopedToken     string         // SERVANAGO_MCP_SCOPED_TOKEN: second bearer token limited to sites whose notes start with MCPScopePrefix
+	MCPScopePrefix     string         // SERVANAGO_MCP_SCOPE_PREFIX: the notes marker of the scoped token's sites
+	MCPScopedDomains   []string       // SERVANAGO_MCP_SCOPED_DOMAINS: optional; scoped hostnames must equal or sit under one of these
+	CertExportDir      string         // SERVANAGO_CERT_EXPORT_DIR: where opted-in sites' certificates are copied; empty = export off
 	MCPPublic          bool           // SERVANAGO_MCP_PUBLIC: /mcp also answers via Caddy / non-loopback peers; off = the local stdio relay only
 	MCPAllowlist       []netip.Prefix // SERVANAGO_MCP_ALLOWLIST: public /mcp callers must sit in one of these; empty = any address
 	Require2FA         bool
@@ -139,6 +143,24 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	c.SecretKey = getenv("SERVANAGO_SECRET_KEY")
 	c.MCPToken = getenv("SERVANAGO_MCP_TOKEN")
+	c.MCPScopedToken = getenv("SERVANAGO_MCP_SCOPED_TOKEN")
+	c.MCPScopePrefix = opt("SERVANAGO_MCP_SCOPE_PREFIX", "managed by postmark2jmap @ ")
+	for _, d := range strings.Split(getenv("SERVANAGO_MCP_SCOPED_DOMAINS"), ",") {
+		if d = strings.ToLower(strings.TrimSpace(d)); d != "" {
+			c.MCPScopedDomains = append(c.MCPScopedDomains, strings.TrimPrefix(d, "."))
+		}
+	}
+	// The default is on; "off" turns it off (an empty variable cannot be told from an unset one).
+	switch d := strings.TrimSpace(getenv("SERVANAGO_CERT_EXPORT_DIR")); d {
+	case "off":
+	case "":
+		c.CertExportDir = "/var/lib/servanago-certs"
+	default:
+		c.CertExportDir = d
+	}
+	if err := validateExportDir(c.CertExportDir, c.DataDir); err != nil {
+		errs = append(errs, fmt.Errorf("SERVANAGO_CERT_EXPORT_DIR: %w", err))
+	}
 	if v := strings.TrimSpace(getenv("SERVANAGO_MCP_PUBLIC")); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
@@ -184,6 +206,17 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.MCPToken != "" && len(c.MCPToken) < 32 {
 		errs = append(errs, errors.New("SERVANAGO_MCP_TOKEN: must be at least 32 characters (try: openssl rand -hex 32)"))
+	}
+	if c.MCPScopedToken != "" {
+		switch {
+		case len(c.MCPScopedToken) < 32:
+			errs = append(errs, errors.New("SERVANAGO_MCP_SCOPED_TOKEN: must be at least 32 characters (try: openssl rand -hex 32)"))
+		case c.MCPScopedToken == c.MCPToken:
+			errs = append(errs, errors.New("SERVANAGO_MCP_SCOPED_TOKEN: must differ from SERVANAGO_MCP_TOKEN"))
+		}
+		if len(c.MCPScopePrefix) < 8 || strings.ContainsAny(c.MCPScopePrefix, "\r\n") {
+			errs = append(errs, errors.New("SERVANAGO_MCP_SCOPE_PREFIX: at least 8 characters, no line breaks"))
+		}
 	}
 	if c.AdminPassword != "" {
 		if err := ValidateUsername(c.AdminUser); err != nil {

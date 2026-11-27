@@ -38,8 +38,8 @@ func TestMigrationsIdempotent(t *testing.T) {
 	}
 	mustDomain(t, s, "example.com")
 	var v int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != LatestVersion() || v != 13 {
-		t.Fatalf("user_version %d %v (want migrations 002..013 applied)", v, err)
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != LatestVersion() || v != 14 {
+		t.Fatalf("user_version %d %v (want migrations 002..014 applied)", v, err)
 	}
 	s.Close()
 	s, err = Open(path) // reopen: migrations must not re-run (would fail on CREATE TABLE) or lose data
@@ -419,5 +419,30 @@ func TestIPv6FieldsRoundTrip(t *testing.T) {
 	}
 	if got, _ := s.GetSite(ctx, r.ID); got.RecordIP6 != "" {
 		t.Errorf("record_ip6 not cleared: %+v", got)
+	}
+}
+
+func TestSiteCertExportRoundTrips(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	x := site("mail.example.com")
+	x.CertExport = true
+	x, err = s.CreateSite(ctx, x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetSite(ctx, x.ID); !got.CertExport {
+		t.Fatal("cert_export lost on create")
+	}
+	x.CertExport = false
+	if err := s.UpdateSite(ctx, x); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetSite(ctx, x.ID); got.CertExport {
+		t.Fatal("cert_export not cleared on update")
 	}
 }
