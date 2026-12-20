@@ -205,7 +205,7 @@ func (s *Service) Queue(w http.ResponseWriter, r *http.Request, cfg QueueCfg, ad
 			return true
 		}
 		w.Header().Set("Retry-After", "1")
-		http.Error(w, "Busy. Retry in a second.", http.StatusServiceUnavailable)
+		http.Error(w, "Busy. Retry in a second. "+RefNote(r), http.StatusServiceUnavailable)
 		return true
 	}
 	switch v, pos, total := rm.enter(sid, now); v {
@@ -217,13 +217,13 @@ func (s *Service) Queue(w http.ResponseWriter, r *http.Request, cfg QueueCfg, ad
 		s.alert("queue", cfg.Slug, fmt.Sprintf("The waiting room is full (%d waiting)", total))
 		w.Header().Set("Retry-After", "30")
 		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "This site is very busy. Please try again in a few minutes.", http.StatusServiceUnavailable)
+		http.Error(w, "This site is very busy. Please try again in a few minutes. "+RefNote(r), http.StatusServiceUnavailable)
 	default:
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Robots-Tag", "noindex")
 		w.WriteHeader(http.StatusServiceUnavailable)
-		fmt.Fprintf(w, waitPage, pos, total, QueueStatus)
+		fmt.Fprintf(w, waitPage, pos, total, RefNote(r), QueueStatus)
 	}
 	return true
 }
@@ -255,5 +255,5 @@ func (s *Service) queueStatus(w http.ResponseWriter, r *http.Request, cfg QueueC
 
 const waitPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Please wait</title><style>body{font:16px system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f7f8;color:#1b1f23}main{max-width:30rem;padding:2rem}@media(prefers-color-scheme:dark){body{background:#14171a;color:#e7e9ea}}</style></head>
-<body><main><h1>You are in line</h1><p>This site is busy. Your place: <strong id="p">%d</strong> of <span id="t">%d</span>. This page reloads when it is your turn.</p></main>
+<body><main><h1>You are in line</h1><p>This site is busy. Your place: <strong id="p">%d</strong> of <span id="t">%d</span>. This page reloads when it is your turn.</p><p><small>%s</small></p></main>
 <script>setInterval(function(){fetch("%s",{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(j){if(j.admitted){location.reload()}else{document.getElementById("p").textContent=j.position;document.getElementById("t").textContent=j.waiting}}).catch(function(){})},3000)</script></body></html>`

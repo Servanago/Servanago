@@ -147,6 +147,10 @@ func (m *Middleware) serveRateLimit(w http.ResponseWriter, r *http.Request) bool
 	w.Header().Set("Retry-After", strconv.Itoa(retry))
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusTooManyRequests)
-	_, _ = w.Write([]byte("Too many requests. Wait the window out and try again.\n"))
+	msg := "Too many requests. Wait the window out and try again.\n"
+	if ref, _ := caddyhttp.GetVar(r.Context(), "sg_ref").(string); ref != "" {
+		msg += "Reference: " + ref + "\n" // the observer minted it (guard.RefVar)
+	}
+	_, _ = w.Write([]byte(msg))
 	return true
 }

@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"github.com/servanago/servanago/internal/caddytest"
 	"github.com/servanago/servanago/internal/guard"
 	"github.com/servanago/servanago/internal/store"
+	"github.com/servanago/servanago/internal/trafficdb"
 )
 
 // guardRig loads real Caddy with the given sites and a guard service whose clients all look like 203.0.113.9.
@@ -149,14 +151,14 @@ func TestBanBlocksAfterThresholdAndSurvivesReload(t *testing.T) {
 		}
 	}
 	r := rig.get("/x")
-	if r.Code != 403 || r.Body != "Forbidden\n" {
+	if r.Code != 403 || !strings.HasPrefix(r.Body, "Forbidden\n") {
 		t.Fatalf("after the threshold the ban layer must answer: %d %q", r.Code, r.Body)
 	}
 	// a re-Load (any site save) keeps the ban: it lives in the registry, not in the module
 	if err := caddy.Load(rig.cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	if r := rig.get("/x"); r.Body != "Forbidden\n" {
+	if r := rig.get("/x"); !strings.HasPrefix(r.Body, "Forbidden\n") {
 		t.Errorf("after a reload the ban must still hold: %d %q", r.Code, r.Body)
 	}
 }
@@ -354,4 +356,61 @@ func TestWebSocketStyleUpgradeThroughObserver(t *testing.T) {
 	if _, err := io.ReadFull(br, buf); err != nil || string(buf) != "ping" {
 		t.Fatalf("echo through the observer: %q %v", buf, err)
 	}
+}
+
+var refRE = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{8}$`)
+
+// refOf checks the X-Request-Ref header and, when a body is expected to carry it, that the page prints the same value.
+func refOf(t *testing.T, what string, r reply, inBody bool) string {
+	t.Helper()
+	ref := r.Header.Get("X-Request-Ref")
+	if !refRE.MatchString(ref) {
+		t.Fatalf("%s: X-Request-Ref %q is not a request reference (%d %q)", what, ref, r.Code, r.Body)
+	}
+	if inBody && !strings.Contains(r.Body, ref) {
+		t.Errorf("%s: the page must print its reference %s: %q", what, ref, r.Body)
+	}
+	return ref
+}
+
+func TestRequestRefOnPassedAndRecordedRequests(t *testing.T) {
+	up := caddytest.Upstream(t, "ok")
+	rig := newRig(t, proxySite(t, "ref.test", "ref", up, nil))
+	db, err := trafficdb.Open(filepath.Join(t.TempDir(), "traffic.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rig.svc.UseDB(db)
+	a, b := rig.get("/a"), rig.get("/b")
+	ra, rb := refOf(t, "pass a", a, false), refOf(t, "pass b", b, false)
+	if ra == rb {
+		t.Errorf("two requests share the reference %s", ra)
+	}
+	rig.svc.Flush()
+	got, err := db.List(context.Background(), trafficdb.Filter{Ref: ra})
+	if err != nil || len(got) != 1 || got[0].Path != "/a" {
+		t.Fatalf("the request log must hold the reference the client saw: %+v %v", got, err)
+	}
+}
+
+func TestRequestRefOnBlockChallengeAndQueuePages(t *testing.T) {
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(403) }))
+	defer bad.Close()
+	ban := newRig(t, proxySite(t, "refban.test", "refban", strings.TrimPrefix(bad.URL, "http://"), func(s *store.Site) { s.Guard.BanOn = true }))
+	ban.svc.SetSettings(store.GuardSettings{BanCodes: "403", BanThreshold: 1, BanWindowS: 60, BanStepsMin: "15"})
+	ban.get("/x")
+	refOf(t, "ban", ban.get("/x"), true)
+
+	up := caddytest.Upstream(t, "ok")
+	ch := newRig(t, proxySite(t, "refch.test", "refch", up, func(s *store.Site) { s.Guard.UAMode, s.Guard.CHDifficulty, s.Guard.CHTTLMin = "on", "low", 5 }))
+	refOf(t, "challenge", ch.get("/"), true)
+
+	q := newRig(t, proxySite(t, "refq.test", "refq", up, func(s *store.Site) { s.Guard.QOn, s.Guard.QCapacity = true, 1 }))
+	enter := func() []*http.Cookie {
+		return q.do("GET", "refq.test", "/", "", map[string]string{"Accept": "text/html"}).Cookie
+	}
+	a, b := enter(), enter()
+	q.get("/", a...)
+	refOf(t, "queue", q.get("/", b...), true)
 }

@@ -201,13 +201,13 @@ func (s *Service) page(w http.ResponseWriter, r *http.Request, cfg ChallengeCfg,
 	if cfg.Kind == "turnstile" {
 		h.Set("X-ServanaGo-Challenge", "turnstile")
 		w.WriteHeader(http.StatusForbidden)
-		fmt.Fprintf(w, turnstilePage, html.EscapeString(s.TurnstileSiteKey), back)
+		fmt.Fprintf(w, turnstilePage, html.EscapeString(s.TurnstileSiteKey), back, RefNote(r))
 		return
 	}
 	h.Set("X-ServanaGo-Challenge", "pow")
 	p := s.NewPuzzle(cfg.Slug, client, PowBits(cfg.Difficulty))
 	w.WriteHeader(http.StatusForbidden)
-	fmt.Fprintf(w, powPage, ChallengePath, p.Salt, p.Bits, p.TS, p.Sig, back, p.Salt, p.Bits)
+	fmt.Fprintf(w, powPage, ChallengePath, p.Salt, p.Bits, p.TS, p.Sig, back, p.Salt, p.Bits, RefNote(r))
 }
 
 // SetOutcome tells the observer which layer answered.
@@ -224,14 +224,14 @@ main{max-width:30rem;padding:2rem}progress{width:100%%}@media(prefers-color-sche
 var src='onmessage=async function(e){var s=e.data.s,b=e.data.b,enc=new TextEncoder();for(var n=0;;n++){var h=new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(s+n)));var z=0;for(var i=0;i<h.length;i++){if(h[i]===0){z+=8;continue}z+=Math.clz32(h[i])-24;break}if(z>=b){postMessage(n);return}}}';
 try{var w=new Worker(URL.createObjectURL(new Blob([src])));w.onmessage=function(e){document.getElementById("c").value=e.data;document.getElementById("f").submit()};w.postMessage({s:salt,b:bits})}
 catch(x){document.getElementById("m").textContent="Your browser cannot run the check."}})();
-</script></main></body></html>`
+</script><p><small>%s</small></p></main></body></html>`
 
 const turnstilePage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Checking your browser</title><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <style>body{font:16px system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f6f7f8;color:#1b1f23}main{max-width:30rem;padding:2rem}@media(prefers-color-scheme:dark){body{background:#14171a;color:#e7e9ea}}</style></head>
 <body><main><h1>Checking your browser</h1><form method="post" action="/__servanago/challenge"><div class="cf-turnstile" data-sitekey="%s" data-action="challenge" data-callback="done"></div>
 <input type="hidden" name="return" value="%s"><noscript><p>JavaScript is required.</p></noscript></form>
-<script>function done(){document.forms[0].submit()}</script></main></body></html>`
+<script>function done(){document.forms[0].submit()}</script><p><small>%s</small></p></main></body></html>`
 
 // evaluate runs the under-attack auto trigger for one site.
 func (s *Service) evaluate(st *siteState, now time.Time) {

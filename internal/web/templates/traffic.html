@@ -20,6 +20,7 @@
 <form method="get" action="/traffic" class="filters">
 <input type="hidden" name="site" value="{{$d.Site}}"><input type="hidden" name="range" value="{{$d.Range}}">
 <label>Client <input name="client" value="{{$d.Filter.Client}}" placeholder="203.0.113.5" autocomplete="off"></label>
+<label>Reference <input name="ref" value="{{$d.Filter.Ref}}" placeholder="7K3M9QXD" size="10" autocomplete="off"></label>
 <label>Path contains <input name="path" value="{{$d.Filter.Path}}" autocomplete="off"></label>
 <label>Status <input name="status" value="{{$d.Filter.Status}}" inputmode="numeric" size="4"></label>
 <label>Outcome <select name="outcome">
@@ -27,11 +28,11 @@
 {{range $o := list "pass" "blocked" "banned" "challenged" "queued" "payment" "ratelimited" "unknown_host"}}<option value="{{$o}}"{{if eq $o $d.Filter.Outcome}} selected{{end}}>{{$o}}</option>{{end}}
 </select></label>
 <button type="submit">Filter</button>
-<a role="button" class="secondary" href="/traffic/export?site={{$d.Site}}&amp;client={{$d.Filter.Client}}&amp;path={{$d.Filter.Path}}&amp;status={{$d.Filter.Status}}&amp;outcome={{$d.Filter.Outcome}}&amp;range={{$d.Range}}">Export CSV</a>
+<a role="button" class="secondary" href="/traffic/export?site={{$d.Site}}&amp;client={{$d.Filter.Client}}&amp;path={{$d.Filter.Path}}&amp;status={{$d.Filter.Status}}&amp;outcome={{$d.Filter.Outcome}}&amp;ref={{$d.Filter.Ref}}&amp;range={{$d.Range}}">Export CSV</a>
 </form>
 <table>
 <thead><tr><th>Time</th><th>Site</th><th>Client</th><th>Request</th><th>Status</th><th>ms</th><th>Outcome</th></tr></thead>
-<tbody id="rows"{{if $d.Snap.Live}} hx-get="/traffic/rows?site={{$d.Site}}&amp;client={{$d.Filter.Client}}&amp;path={{$d.Filter.Path}}&amp;status={{$d.Filter.Status}}&amp;outcome={{$d.Filter.Outcome}}" hx-trigger="every 3s" hx-swap="innerHTML"{{end}}>
+<tbody id="rows"{{if $d.Snap.Live}} hx-get="/traffic/rows?site={{$d.Site}}&amp;client={{$d.Filter.Client}}&amp;path={{$d.Filter.Path}}&amp;status={{$d.Filter.Status}}&amp;outcome={{$d.Filter.Outcome}}&amp;ref={{$d.Filter.Ref}}" hx-trigger="every 3s" hx-swap="innerHTML"{{end}}>
 {{template "trafficrows" $d.Rows}}
 </tbody>
 </table>
@@ -56,6 +57,6 @@
 {{end}}
 
 {{define "trafficrows"}}{{range .}}<tr>
-<td>{{unixts .TS}}</td><td>{{.Site}}</td><td><code>{{.Client}}</code></td><td>{{.Method}} {{.Host}}{{.Path}}{{if .Err}}<br><small class="explain">{{.Err}}</small>{{end}}</td>
+<td>{{unixts .TS}}</td><td>{{.Site}}</td><td><code>{{.Client}}</code></td><td>{{.Method}} {{.Host}}{{.Path}}{{if .Err}}<br><small class="explain">{{.Err}}</small>{{end}}{{if .ReqRef}}<br><small class="explain">Ref <code>{{.ReqRef}}</code></small>{{end}}</td>
 <td>{{.Status}}</td><td>{{.MS}}</td><td>{{.Outcome}}</td></tr>
 {{else}}<tr><td colspan="7">No requests match.</td></tr>{{end}}{{end}}

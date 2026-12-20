@@ -2,6 +2,7 @@ package trafficdb
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -87,5 +88,59 @@ func TestVersionMismatchRecreates(t *testing.T) {
 	}
 	if _, err := Open(filepath.Join(t.TempDir(), "no", "such", "t.db")); err == nil {
 		t.Error("an unreachable path must fail to open")
+	}
+}
+
+func TestRequestRefFindsRowsOlderThanTheRange(t *testing.T) {
+	ctx := context.Background()
+	d, err := Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	now := time.Now()
+	old := now.AddDate(0, 0, -20).Unix()
+	if err := d.InsertLog(ctx, []Row{
+		{TS: old, Site: "a", Client: "1.1.1.1", Method: "GET", Path: "/old", Status: 403, Outcome: "blocked", ReqRef: "7K3M9QXD"},
+		{TS: now.Unix(), Site: "a", Client: "1.1.1.1", Method: "GET", Path: "/new", Status: 200, Outcome: "pass", ReqRef: "AAAA1111"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.List(ctx, Filter{Ref: "7K3M9QXD", Since: now.Add(-time.Hour).Unix()})
+	if err != nil || len(got) != 1 || got[0].Path != "/old" || got[0].ReqRef != "7K3M9QXD" {
+		t.Fatalf("ref lookup must ignore the time range: %+v %v", got, err)
+	}
+	if got, _ := d.List(ctx, Filter{Ref: "NOPE0000"}); len(got) != 0 {
+		t.Errorf("unknown ref returned %d rows", len(got))
+	}
+}
+
+func TestOpenUpgradesAVersion1FileKeepingItsRows(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "t.db")
+	raw, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`CREATE TABLE request_log (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, site_slug TEXT NOT NULL, host TEXT NOT NULL,
+		 client TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL, status INTEGER NOT NULL, ms INTEGER NOT NULL, bytes INTEGER NOT NULL,
+		 outcome TEXT NOT NULL, ua TEXT NOT NULL DEFAULT '', ref_origin TEXT NOT NULL DEFAULT '', err TEXT NOT NULL DEFAULT '')`,
+		`INSERT INTO request_log (ts, site_slug, host, client, method, path, status, ms, bytes, outcome) VALUES (1, 'a', 'h', 'c', 'GET', '/kept', 200, 1, 1, 'pass')`,
+		`PRAGMA user_version = 1`,
+	} {
+		if _, err := raw.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw.Close()
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	got, err := d.List(ctx, Filter{})
+	if err != nil || len(got) != 1 || got[0].Path != "/kept" || got[0].ReqRef != "" {
+		t.Fatalf("a version 1 file must keep its rows: %+v %v", got, err)
 	}
 }

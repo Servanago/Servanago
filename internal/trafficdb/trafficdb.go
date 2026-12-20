@@ -14,7 +14,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 const schema = `
 CREATE TABLE IF NOT EXISTS traffic_rollup (
@@ -31,11 +31,14 @@ CREATE TABLE IF NOT EXISTS request_log (
   client TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL,
   status INTEGER NOT NULL, ms INTEGER NOT NULL, bytes INTEGER NOT NULL,
   outcome TEXT NOT NULL, ua TEXT NOT NULL DEFAULT '', ref_origin TEXT NOT NULL DEFAULT '',
-  err TEXT NOT NULL DEFAULT ''
+  err TEXT NOT NULL DEFAULT '', req_ref TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS request_log_site_ts ON request_log(site_slug, ts DESC);
 CREATE INDEX IF NOT EXISTS request_log_client ON request_log(client, ts DESC);
 `
+
+// refIndex is separate from schema: a version 1 file gets the column first (see Open).
+const refIndex = `CREATE INDEX IF NOT EXISTS request_log_ref ON request_log(req_ref) WHERE req_ref != ''`
 
 // DB is an open traffic.db.
 type DB struct{ db *sql.DB }
@@ -48,6 +51,7 @@ type Row struct {
 	Method, Path          string
 	Status, MS, Bytes     int
 	Outcome, UA, Ref, Err string
+	ReqRef                string // the request reference shown on block pages; Ref is the HTTP referrer
 }
 
 // Rollup is one site-minute of counters; Lat holds the 20 latency bucket counts as JSON.
@@ -72,6 +76,14 @@ func Open(path string) (*DB, error) {
 		_ = d.Close()
 		return nil, fmt.Errorf("traffic.db version: %w", err)
 	}
+	if v == 1 { // 1 -> 2 adds req_ref in place: the log is the thing the file exists to keep
+		// a crash between the ALTER and the version write leaves the column behind: that is not a failure
+		if _, err := d.Exec(`ALTER TABLE request_log ADD COLUMN req_ref TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			_ = d.Close()
+			return nil, fmt.Errorf("traffic.db upgrade: %w", err)
+		}
+		v = schemaVersion
+	}
 	if v != 0 && v != schemaVersion {
 		_ = d.Close()
 		for _, suffix := range []string{"", "-wal", "-shm"} {
@@ -84,6 +96,10 @@ func Open(path string) (*DB, error) {
 		}
 	}
 	if _, err := d.Exec(schema); err != nil {
+		_ = d.Close()
+		return nil, fmt.Errorf("traffic.db schema: %w", err)
+	}
+	if _, err := d.Exec(refIndex); err != nil {
 		_ = d.Close()
 		return nil, fmt.Errorf("traffic.db schema: %w", err)
 	}
@@ -114,15 +130,15 @@ func (d *DB) InsertLog(ctx context.Context, rows []Row) error {
 	if err != nil {
 		return err
 	}
-	st, err := tx.PrepareContext(ctx, `INSERT INTO request_log (ts, site_slug, host, client, method, path, status, ms, bytes, outcome, ua, ref_origin, err)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	st, err := tx.PrepareContext(ctx, `INSERT INTO request_log (ts, site_slug, host, client, method, path, status, ms, bytes, outcome, ua, ref_origin, err, req_ref)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	defer st.Close()
 	for _, r := range rows {
-		if _, err := st.ExecContext(ctx, r.TS, r.Site, r.Host, r.Client, r.Method, r.Path, r.Status, r.MS, r.Bytes, r.Outcome, r.UA, r.Ref, r.Err); err != nil {
+		if _, err := st.ExecContext(ctx, r.TS, r.Site, r.Host, r.Client, r.Method, r.Path, r.Status, r.MS, r.Bytes, r.Outcome, r.UA, r.Ref, r.Err, r.ReqRef); err != nil {
 			_ = tx.Rollback()
 			return err
 		}
@@ -179,6 +195,7 @@ func (d *DB) RollupsSince(ctx context.Context, slug string, all bool, from int64
 // Filter narrows List. Zero fields match everything; Path matches as a substring.
 type Filter struct {
 	Site, Client, Outcome, Path string
+	Ref                         string // a request reference: exact match, and the time range does not apply
 	Status                      int
 	ErrOnly                     bool
 	Since, Until                int64
@@ -209,16 +226,20 @@ func (d *DB) List(ctx context.Context, f Filter) ([]Row, error) {
 	if f.ErrOnly {
 		where = append(where, "err != ''")
 	}
-	if f.Since != 0 {
-		add("ts >= ?", f.Since)
-	}
-	if f.Until != 0 {
-		add("ts <= ?", f.Until)
+	if f.Ref != "" {
+		add("req_ref = ?", f.Ref)
+	} else {
+		if f.Since != 0 {
+			add("ts >= ?", f.Since)
+		}
+		if f.Until != 0 {
+			add("ts <= ?", f.Until)
+		}
 	}
 	if f.AfterID != 0 {
 		add("id > ?", f.AfterID)
 	}
-	q := `SELECT id, ts, site_slug, host, client, method, path, status, ms, bytes, outcome, ua, ref_origin, err FROM request_log`
+	q := `SELECT id, ts, site_slug, host, client, method, path, status, ms, bytes, outcome, ua, ref_origin, err, req_ref FROM request_log`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -233,7 +254,7 @@ func (d *DB) List(ctx context.Context, f Filter) ([]Row, error) {
 	var out []Row
 	for rows.Next() {
 		var r Row
-		if err := rows.Scan(&r.ID, &r.TS, &r.Site, &r.Host, &r.Client, &r.Method, &r.Path, &r.Status, &r.MS, &r.Bytes, &r.Outcome, &r.UA, &r.Ref, &r.Err); err != nil {
+		if err := rows.Scan(&r.ID, &r.TS, &r.Site, &r.Host, &r.Client, &r.Method, &r.Path, &r.Status, &r.MS, &r.Bytes, &r.Outcome, &r.UA, &r.Ref, &r.Err, &r.ReqRef); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

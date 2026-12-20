@@ -487,3 +487,29 @@ func TestEveryKindInTheSchemaIsParsed(t *testing.T) {
 		}
 	}
 }
+
+func TestTrafficSearchFindsARequestReferenceBeyondTheRange(t *testing.T) {
+	s, _ := guardServer(t)
+	x := addProxy(t, s, "ref.example.com")
+	old := time.Now().AddDate(0, 0, -3).Unix()
+	if err := s.deps.Traffic.InsertLog(context.Background(), []trafficdb.Row{
+		{TS: old, Site: x.Slug, Host: "ref.example.com", Client: "203.0.113.5", Method: "GET", Path: "/blocked-one", Status: 403, Outcome: "blocked", ReqRef: "7K3M9QXD"},
+		{TS: old, Site: x.Slug, Host: "ref.example.com", Client: "203.0.113.5", Method: "GET", Path: "/other", Status: 200, Outcome: "pass", ReqRef: "AAAA1111"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := s.do(req{path: "/traffic?range=1h&ref=7k3m9qxd"}).Body.String() // lower case is what a person types
+	if !strings.Contains(body, "/blocked-one") || strings.Contains(body, "/other") || !strings.Contains(body, "</table>") {
+		t.Errorf("the reference must find its request in a range that does not cover it, and only that one:\n%s", body)
+	}
+	if !strings.Contains(body, `name="ref"`) {
+		t.Error("the filter form needs a reference field")
+	}
+	if rows := s.do(req{path: "/traffic?range=1h&ref=not-a-ref"}).Body.String(); strings.Contains(rows, "/blocked-one") {
+		t.Error("text that is not a reference must not be treated as one")
+	}
+	csvOut := s.do(req{path: "/traffic/export?ref=7K3M9QXD"}).Body.String()
+	if !strings.Contains(csvOut, "request_ref") || !strings.Contains(csvOut, "7K3M9QXD") || strings.Contains(csvOut, "/other") {
+		t.Errorf("export must carry and honor the reference:\n%s", csvOut)
+	}
+}

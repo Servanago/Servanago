@@ -127,6 +127,9 @@ func (t *Traffic) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 		return next.ServeHTTP(w, r)
 	}
 	start := time.Now()
+	ref := guard.NewRef()
+	caddyhttp.SetVar(r.Context(), guard.RefVar, ref)
+	w.Header().Set(guard.RefHeader, ref)
 	ow := &obsWriter{ResponseWriter: w}
 	err := next.ServeHTTP(ow, r)
 	status := ow.status
@@ -147,7 +150,7 @@ func (t *Traffic) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 		outcome = guard.OutPass
 	}
 	rec := guard.Record{Site: t.Site, Host: clip(r.Host, 255), Client: clientString(r), Method: r.Method, Path: clip(r.URL.Path, 500), Status: status,
-		Bytes: ow.bytes, Dur: time.Since(start), Outcome: outcome, UA: clip(r.UserAgent(), 200), Ref: originOf(r.Referer())}
+		Bytes: ow.bytes, Dur: time.Since(start), Outcome: outcome, UA: clip(r.UserAgent(), 200), Ref: originOf(r.Referer()), ReqRef: ref}
 	if err != nil {
 		rec.Err = clip(err.Error(), 200)
 	}
@@ -192,7 +195,7 @@ func (b *Ban) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.H
 		guard.SetOutcome(r, guard.OutBanned)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte("Forbidden\n"))
+		_, _ = w.Write([]byte("Forbidden\n" + guard.RefNote(r) + "\n"))
 		return nil
 	}
 	return next.ServeHTTP(w, r)

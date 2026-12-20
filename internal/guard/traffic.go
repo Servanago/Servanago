@@ -2,12 +2,16 @@ package guard
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 
 	"github.com/servanago/servanago/internal/trafficdb"
 )
@@ -27,11 +31,46 @@ const (
 // OutcomeVar is the Caddy request variable the layers set.
 const OutcomeVar = "sg_outcome"
 
+// RefVar is the Caddy request variable holding the request reference the observer minted.
+const RefVar = "sg_ref"
+
+// RefHeader carries the reference on every response, so a client can quote it even when the body is not a page.
+const RefHeader = "X-Request-Ref"
+
+const refAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ" // Crockford base32: no I, L, O, U to misread
+
+// NewRef returns a fresh request reference: 8 characters, 40 bits.
+func NewRef() string {
+	var b [5]byte
+	_, _ = rand.Read(b[:])
+	v := uint64(b[0])<<32 | uint64(b[1])<<24 | uint64(b[2])<<16 | uint64(b[3])<<8 | uint64(b[4])
+	out := make([]byte, 8)
+	for i := 7; i >= 0; i-- {
+		out[i] = refAlphabet[v&31]
+		v >>= 5
+	}
+	return string(out)
+}
+
+// RefOf is the reference of r, "" before the observer ran.
+func RefOf(r *http.Request) string {
+	v, _ := caddyhttp.GetVar(r.Context(), RefVar).(string)
+	return v
+}
+
+// RefNote is the line block pages print so a visitor can quote the reference ("" when there is none).
+func RefNote(r *http.Request) string {
+	if ref := RefOf(r); ref != "" {
+		return "Reference: " + ref
+	}
+	return ""
+}
+
 // Record is one finished request as the observer sees it.
 type Record struct {
-	Site, Host, Client, Method, Path, UA, Ref, Err, Outcome string
-	Status, Bytes                                           int
-	Dur                                                     time.Duration
+	Site, Host, Client, Method, Path, UA, Ref, Err, Outcome, ReqRef string
+	Status, Bytes                                                   int
+	Dur                                                             time.Duration
 }
 
 // latBounds are the upper edges, in ms, of the first 19 latency buckets; the 20th is everything above.
@@ -152,7 +191,7 @@ func (s *Service) Observe(r Record, client clientRef) {
 	}
 	select {
 	case s.logCh <- trafficdb.Row{TS: s.now().Unix(), Site: r.Site, Host: r.Host, Client: r.Client, Method: r.Method, Path: r.Path,
-		Status: r.Status, MS: int(r.Dur.Milliseconds()), Bytes: r.Bytes, Outcome: r.Outcome, UA: r.UA, Ref: r.Ref, Err: r.Err}:
+		Status: r.Status, MS: int(r.Dur.Milliseconds()), Bytes: r.Bytes, Outcome: r.Outcome, UA: r.UA, Ref: r.Ref, Err: r.Err, ReqRef: r.ReqRef}:
 	default:
 		s.logDropped.Add(1)
 	}

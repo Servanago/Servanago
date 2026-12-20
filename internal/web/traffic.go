@@ -95,7 +95,7 @@ type trafficData struct {
 	Degraded    bool
 }
 
-type trafficFilter struct{ Client, Outcome, Path, Status string }
+type trafficFilter struct{ Client, Outcome, Path, Status, Ref string }
 
 type trafficSnap struct {
 	Site, Range string
@@ -189,8 +189,9 @@ func (s *Server) siteBySlug(ctx context.Context, slug string) (store.Site, error
 
 func filterOf(r *http.Request) (trafficdb.Filter, trafficFilter) {
 	q := r.URL.Query()
-	tf := trafficFilter{Client: strings.TrimSpace(q.Get("client")), Outcome: q.Get("outcome"), Path: strings.TrimSpace(q.Get("path")), Status: q.Get("status")}
-	f := trafficdb.Filter{Site: q.Get("site"), Client: tf.Client, Outcome: tf.Outcome, Path: tf.Path, ErrOnly: q.Get("errs") != ""}
+	tf := trafficFilter{Client: strings.TrimSpace(q.Get("client")), Outcome: q.Get("outcome"), Path: strings.TrimSpace(q.Get("path")), Status: q.Get("status"),
+		Ref: strings.ToUpper(strings.TrimSpace(q.Get("ref")))}
+	f := trafficdb.Filter{Site: q.Get("site"), Client: tf.Client, Outcome: tf.Outcome, Path: tf.Path, Ref: tf.Ref, ErrOnly: q.Get("errs") != ""}
 	if n, err := strconv.Atoi(tf.Status); err == nil && n >= 100 && n < 600 {
 		f.Status = n
 	}
@@ -268,10 +269,10 @@ func (s *Server) trafficExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="requests.csv"`)
 	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{"time", "site", "host", "client", "method", "path", "status", "ms", "bytes", "outcome", "user_agent", "referrer", "error"})
+	_ = cw.Write([]string{"time", "site", "host", "client", "method", "path", "status", "ms", "bytes", "outcome", "user_agent", "referrer", "error", "request_ref"})
 	for _, x := range rows {
 		_ = cw.Write([]string{time.Unix(x.TS, 0).UTC().Format(time.RFC3339), x.Site, x.Host, x.Client, x.Method, csvSafe(x.Path), strconv.Itoa(x.Status),
-			strconv.Itoa(x.MS), strconv.Itoa(x.Bytes), x.Outcome, csvSafe(x.UA), x.Ref, csvSafe(x.Err)})
+			strconv.Itoa(x.MS), strconv.Itoa(x.Bytes), x.Outcome, csvSafe(x.UA), x.Ref, csvSafe(x.Err), x.ReqRef})
 	}
 	cw.Flush()
 }
@@ -298,10 +299,11 @@ type requestOut struct {
 	UA      string `json:"user_agent,omitempty"`
 	Ref     string `json:"referrer,omitempty"`
 	Err     string `json:"error,omitempty"`
+	ReqRef  string `json:"request_ref,omitempty"`
 }
 
 func rowOut(x trafficdb.Row) requestOut {
-	return requestOut{time.Unix(x.TS, 0).UTC().Format(time.RFC3339), x.Site, x.Host, x.Client, x.Method, x.Path, x.Status, x.MS, x.Bytes, x.Outcome, x.UA, x.Ref, x.Err}
+	return requestOut{time.Unix(x.TS, 0).UTC().Format(time.RFC3339), x.Site, x.Host, x.Client, x.Method, x.Path, x.Status, x.MS, x.Bytes, x.Outcome, x.UA, x.Ref, x.Err, x.ReqRef}
 }
 
 func init() { helpFuncs["list"] = func(v ...string) []string { return v } }
