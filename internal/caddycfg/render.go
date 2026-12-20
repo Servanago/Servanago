@@ -393,7 +393,8 @@ func exclusionsOf(r store.Site) []caddywaf.Exclusion {
 	}
 	out := make([]caddywaf.Exclusion, 0, len(r.Exclusions))
 	for _, x := range r.Exclusions {
-		out = append(out, caddywaf.Exclusion{Kind: x.Kind, RuleID: x.RuleID, Target: x.Target})
+		out = append(out, caddywaf.Exclusion{Kind: x.Kind, RuleID: x.RuleID, Target: x.Target,
+			Hosts: x.Hosts, Path: x.Path, Methods: x.Methods, Clients: x.Clients, ExpiresAt: x.ExpiresAt})
 	}
 	return out
 }

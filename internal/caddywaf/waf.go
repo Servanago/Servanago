@@ -4,6 +4,8 @@
 package caddywaf
 
 import (
+	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -32,10 +34,123 @@ const Preset = "Include @coraza.conf-recommended\n" +
 // Exclusion is one per-site exclusion row in the composition: a rule that stops running
 // here (remove) or one that stops looking at a target (narrow). RuleID holds a numeric CRS
 // id or a CRS category tag (attack-sqli) for tag removals.
+//
+// The scope fields narrow where the exclusion applies; all empty means the whole site. A row
+// with a scope (or an expiry) renders as a phase-1 rule that runs a ctl action when every
+// condition holds, so the CRS rule stays active everywhere else. A scope that cannot be
+// rendered safely renders nothing: the exclusion fails closed and the rule keeps running.
 type Exclusion struct {
-	Kind   string // remove | narrow
-	RuleID string
-	Target string // narrow only, with its negation: "!ARGS:checkout"
+	Kind      string // remove | narrow
+	RuleID    string
+	Target    string // narrow only, with its negation: "!ARGS:checkout"
+	Hosts     string // space-separated hostnames; "" = every host of the site
+	Path      string // path prefix; "" = any
+	Methods   string // space-separated HTTP methods; "" = any
+	Clients   string // space-separated addresses or CIDRs; "" = any
+	ExpiresAt int64  // unix seconds; 0 = never. The engine compares TIME_EPOCH, so no re-apply is needed.
+}
+
+// scopedRuleBase is the first panel id of the generated scope rules: clear of the CRS space and
+// of the profile ids that start at 9500001.
+const scopedRuleBase = 9600000
+
+func (x Exclusion) scoped() bool {
+	return x.Hosts != "" || x.Path != "" || x.Methods != "" || x.Clients != "" || x.ExpiresAt != 0
+}
+
+var (
+	pathRE   = regexp.MustCompile(`^/[A-Za-z0-9/._~%:@+=,-]*$`)
+	hostRE   = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+	methodRE = regexp.MustCompile(`^[A-Z]{3,10}$`)
+)
+
+// condition is one link of a scope chain: variable, operator and argument, plus the actions
+// that belong on that link.
+type condition struct{ variable, operator, actions string }
+
+// conditions returns the chain for the row's scope, or ok=false when a field cannot be rendered
+// safely (the exclusion then renders nothing).
+func (x Exclusion) conditions() (cs []condition, ok bool) {
+	if x.Hosts != "" {
+		hs := strings.Fields(x.Hosts)
+		for _, h := range hs {
+			if !hostRE.MatchString(h) {
+				return nil, false
+			}
+		}
+		cs = append(cs, condition{"SERVER_NAME", "@within " + strings.ToLower(strings.Join(hs, " ")), "t:lowercase"})
+	}
+	if x.Path != "" {
+		if !pathRE.MatchString(x.Path) {
+			return nil, false
+		}
+		cs = append(cs, condition{"REQUEST_FILENAME", "@beginsWith " + x.Path, ""})
+	}
+	if x.Methods != "" {
+		ms := strings.Fields(x.Methods)
+		for _, m := range ms {
+			if !methodRE.MatchString(m) {
+				return nil, false
+			}
+		}
+		cs = append(cs, condition{"REQUEST_METHOD", "@within " + strings.Join(ms, " "), ""})
+	}
+	if x.Clients != "" {
+		cl := strings.Fields(x.Clients)
+		for _, c := range cl {
+			if _, err := netip.ParsePrefix(c); err != nil {
+				if _, err := netip.ParseAddr(c); err != nil {
+					return nil, false
+				}
+			}
+		}
+		cs = append(cs, condition{"REMOTE_ADDR", "@ipMatch " + strings.Join(cl, ","), ""})
+	}
+	if x.ExpiresAt != 0 {
+		cs = append(cs, condition{"TIME_EPOCH", "@lt " + strconv.FormatInt(x.ExpiresAt, 10), ""})
+	}
+	return cs, true
+}
+
+// ctl is the action that does what the row's kind says, for the scoped form.
+func (x Exclusion) ctl() string {
+	switch {
+	case x.Kind == "remove" && isNumeric(x.RuleID):
+		return "ctl:ruleRemoveById=" + x.RuleID
+	case x.Kind == "remove" && x.RuleID != "":
+		return "ctl:ruleRemoveByTag=" + x.RuleID
+	case x.Kind == "narrow" && x.RuleID != "" && x.Target != "":
+		return "ctl:ruleRemoveTargetById=" + x.RuleID + ";" + strings.TrimPrefix(x.Target, "!")
+	}
+	return ""
+}
+
+// scopedLines renders the chain with panel rule id n.
+func (x Exclusion) scopedLines(n int) string {
+	cs, ok := x.conditions()
+	act := x.ctl()
+	if !ok || act == "" {
+		return ""
+	}
+	var out strings.Builder
+	for i, c := range cs {
+		actions := []string{}
+		if i == 0 {
+			actions = append(actions, "id:"+strconv.Itoa(n), "phase:1", "pass", "nolog")
+		}
+		if c.actions != "" {
+			actions = append(actions, c.actions)
+		}
+		if i < len(cs)-1 {
+			actions = append(actions, "chain")
+		} else {
+			// the action rides the last link: Coraza runs a chain starter's actions as soon as the
+			// starter matches (pinned by TestScopedExclusionsThroughTheEngine, "one misses")
+			actions = append(actions, act)
+		}
+		out.WriteString(`SecRule ` + c.variable + ` "` + c.operator + `" "` + strings.Join(actions, ",") + "\"\n")
+	}
+	return out.String()
 }
 
 // Line renders the row as one SecLang directive; unknown shapes return "" and let the
@@ -63,8 +178,16 @@ func (x Exclusion) Line() string {
 // ExclusionLines renders the rows in order; blanks skipped.
 func ExclusionLines(xs []Exclusion) string {
 	var out strings.Builder
+	n := scopedRuleBase
 	for _, x := range xs {
-		out.WriteString(x.Line())
+		if !x.scoped() {
+			out.WriteString(x.Line())
+			continue
+		}
+		if l := x.scopedLines(n + 1); l != "" {
+			n++
+			out.WriteString(l)
+		}
 	}
 	return out.String()
 }

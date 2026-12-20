@@ -69,3 +69,39 @@ func TestWafExclusionsRideSites(t *testing.T) {
 		t.Errorf("re-add did not settle at 3: %d", len(rt.Exclusions))
 	}
 }
+
+// A scoped exclusion keeps its scope and expiry through the store, next to the same rule excluded
+// site-wide (two rows, not one).
+func TestWafExclusionScopeRoundTrips(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	id := newScanSite(t, s, "scope.example.com")
+	wide := WafExclusion{SiteID: id, Kind: "remove", RuleID: "942100", Note: "all", AddedBy: "admin", AddedAt: 1}
+	scoped := WafExclusion{SiteID: id, Kind: "remove", RuleID: "942100", Note: "checkout only", AddedBy: "admin", AddedAt: 2,
+		Hosts: "scope.example.com", Path: "/checkout", Methods: "POST", Clients: "10.0.0.0/8", ExpiresAt: 4102444800}
+	for _, x := range []WafExclusion{wide, scoped} {
+		if err := s.AddWafExclusion(ctx, x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rt, _ := s.GetSite(ctx, id)
+	if len(rt.Exclusions) != 2 {
+		t.Fatalf("want the site-wide and the scoped row, got %+v", rt.Exclusions)
+	}
+	var got WafExclusion
+	for _, x := range rt.Exclusions {
+		if x.Path != "" {
+			got = x
+		}
+	}
+	if got != scoped {
+		t.Errorf("scoped row came back as %+v, want %+v", got, scoped)
+	}
+	// removing the site-wide row (the old undo) leaves the scoped one
+	if err := s.RemoveWafExclusion(ctx, id, "remove", "942100", ""); err != nil {
+		t.Fatal(err)
+	}
+	if rt, _ = s.GetSite(ctx, id); len(rt.Exclusions) != 1 || rt.Exclusions[0].Path != "/checkout" {
+		t.Errorf("undo of the site-wide row touched the scoped one: %+v", rt.Exclusions)
+	}
+}

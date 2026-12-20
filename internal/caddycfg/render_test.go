@@ -712,3 +712,23 @@ func TestRenderSetsNoProxyTimeouts(t *testing.T) {
 	}
 	walk(v)
 }
+
+// A scoped exclusion reaches the rendered WAF directives as a ctl rule; an unscoped one stays the plain line.
+func TestScopedExclusionsRenderIntoTheWafDirectives(t *testing.T) {
+	st := with(site, func(r *store.Site) {
+		r.Waf, r.WafMode = "crs", "block"
+		r.Exclusions = []store.WafExclusion{
+			{SiteID: r.ID, Kind: "remove", RuleID: "920320"},
+			{SiteID: r.ID, Kind: "remove", RuleID: "attack-sqli", Path: "/shop", Methods: "POST"},
+		}
+	})
+	got, err := Render(State{[]store.Domain{dom}, []store.Site{st}}, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`SecRuleRemoveById 920320\n`, `ctl:ruleRemoveByTag=attack-sqli`, `REQUEST_FILENAME \"@beginsWith /shop\"`} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("rendered config lacks %s", want)
+		}
+	}
+}
