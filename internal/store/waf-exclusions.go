@@ -36,10 +36,22 @@ func isUint(s string) bool {
 	return len(s) > 0
 }
 
-// AddWafExclusion inserts one exclusion row.
+// skipOf is the exceptions.skip a WAF exclusion is stored as. The rows live in the exceptions table
+// (migration 015); waf_exclusions is the old copy a rollback still finds, dropped in 0.26.0.
+func (x WafExclusion) skipOf() string {
+	switch {
+	case x.Kind == "narrow":
+		return "waf-narrow"
+	case x.IsTag():
+		return "waf-tag"
+	}
+	return "waf-rule"
+}
+
+// AddWafExclusion inserts one exclusion row (the same site-wide exclusion twice replaces the first).
 func (s *Store) AddWafExclusion(ctx context.Context, x WafExclusion) error {
-	if _, err := s.q.ExecContext(ctx, `INSERT OR REPLACE INTO waf_exclusions (site_id, kind, rule_id, target, note, added_by, added_at)
-		VALUES (?,?,?,?,?,?,?)`, x.SiteID, x.Kind, x.RuleID, x.Target, x.Note, x.AddedBy, x.AddedAt); err != nil {
+	if _, err := s.q.ExecContext(ctx, `INSERT OR REPLACE INTO exceptions (site_id, skip, rule, target, reason, added_by, added_at)
+		VALUES (?,?,?,?,?,?,?)`, x.SiteID, x.skipOf(), x.RuleID, x.Target, x.Note, x.AddedBy, x.AddedAt); err != nil {
 		return fmt.Errorf("add waf exclusion: %w", err)
 	}
 	return nil
@@ -47,8 +59,9 @@ func (s *Store) AddWafExclusion(ctx context.Context, x WafExclusion) error {
 
 // RemoveWafExclusion deletes one row (the exclusion's undo); the re-render then drops its line.
 func (s *Store) RemoveWafExclusion(ctx context.Context, siteID int64, kind, ruleID, target string) error {
-	if _, err := s.q.ExecContext(ctx, `DELETE FROM waf_exclusions WHERE site_id=? AND kind=? AND rule_id=? AND target=?`,
-		siteID, kind, ruleID, target); err != nil {
+	skip := WafExclusion{Kind: kind, RuleID: ruleID}.skipOf()
+	if _, err := s.q.ExecContext(ctx, `DELETE FROM exceptions WHERE site_id=? AND skip=? AND rule=? AND target=? AND hosts='' AND path='' AND methods='' AND clients=''`,
+		siteID, skip, ruleID, target); err != nil {
 		return fmt.Errorf("remove waf exclusion: %w", err)
 	}
 	return nil
@@ -57,8 +70,8 @@ func (s *Store) RemoveWafExclusion(ctx context.Context, siteID int64, kind, rule
 // siteExclusions returns every site's exclusion rows keyed by site id (order stable:
 // removes before narrows, then rule id).
 func (s *Store) siteExclusions(ctx context.Context) (map[int64][]WafExclusion, error) {
-	rows, err := s.q.QueryContext(ctx, `SELECT site_id, kind, rule_id, target, note, added_by, added_at
-		FROM waf_exclusions ORDER BY (kind = 'narrow'), rule_id, target`)
+	rows, err := s.q.QueryContext(ctx, `SELECT site_id, CASE skip WHEN 'waf-narrow' THEN 'narrow' ELSE 'remove' END, rule, target, reason, added_by, added_at
+		FROM exceptions WHERE skip IN ('waf-rule', 'waf-tag', 'waf-narrow') ORDER BY (skip = 'waf-narrow'), rule, target`)
 	if err != nil {
 		return nil, fmt.Errorf("list waf exclusions: %w", err)
 	}

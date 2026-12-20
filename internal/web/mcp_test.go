@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -808,5 +809,33 @@ func TestMCPWafFields(t *testing.T) {
 	}
 	if got := getSite(t, sess, made.ID); got.Waf != "" || got.WafDirectives != "" || got.WafMode != "" || got.RLRequests != 0 || got.RLPaths != "" {
 		t.Fatalf("WAF not cleared: %+v", got)
+	}
+}
+
+// Exceptions live in their own table and no site form posts them: an update through the form or an
+// MCP edit that omits them must leave them alone (the extra_routes bug of 0.11.0 was this class).
+func TestUpdateSiteKeepsExceptions(t *testing.T) {
+	s, _ := runtimeServer(t)
+	s.deps.Cfg.MCPToken = mcpToken
+	sess := mcpSession(t, s, mcpToken)
+	f := form("kind", "proxy", "scheme", "http", "upstream_host", "192.168.1.20", "upstream_port", "9200", "hostnames", "exc.example.com", "enabled", "on")
+	if w := s.do(req{method: "POST", path: "/sites", body: f.Encode(), hdr: htmxPost}); w.Code != 204 {
+		t.Fatalf("ui create: %d %q", w.Code, w.Body.String())
+	}
+	sites, _ := s.deps.Store.ListSites(context.Background())
+	id := sites[0].ID
+	if err := s.deps.Store.AddWafExclusion(context.Background(), store.WafExclusion{SiteID: id, Kind: "remove", RuleID: "942100", Note: "login form", AddedBy: "admin", AddedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := call(t, sess, "update_site", map[string]any{"id": id, "upstream_port": 9301}, nil); err != nil {
+		t.Fatalf("update_site: %v", err)
+	}
+	f.Set("upstream_port", "9302")
+	if w := s.do(req{method: "PUT", path: fmt.Sprintf("/sites/%d", id), body: f.Encode(), hdr: htmxPost}); w.Code != 200 {
+		t.Fatalf("form update: %d %q", w.Code, w.Body.String())
+	}
+	got, _ := s.deps.Store.GetSite(context.Background(), id)
+	if got.UpstreamPort != 9302 || len(got.Exclusions) != 1 || got.Exclusions[0].RuleID != "942100" {
+		t.Fatalf("an update dropped the site's exceptions: port %d, %+v", got.UpstreamPort, got.Exclusions)
 	}
 }
