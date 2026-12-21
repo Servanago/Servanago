@@ -107,6 +107,30 @@ func (s *Store) ListExceptions(ctx context.Context, siteID int64) ([]Exception, 
 	return out, rows.Err()
 }
 
+// ExpiredExceptions returns the rows whose expiry has passed at now, oldest first.
+func (s *Store) ExpiredExceptions(ctx context.Context, now int64) ([]Exception, error) {
+	rows, err := s.q.QueryContext(ctx, `SELECT id, site_id, skip, rule, target, hosts, path, methods, clients, reason, expires_at, added_by, added_at
+		FROM exceptions WHERE expires_at > 0 AND expires_at <= ? ORDER BY id`, now)
+	if err != nil {
+		return nil, fmt.Errorf("list expired exceptions: %w", err)
+	}
+	defer rows.Close()
+	var out []Exception
+	for rows.Next() {
+		var e Exception
+		if err := rows.Scan(&e.ID, &e.SiteID, &e.Skip, &e.Rule, &e.Target, &e.Hosts, &e.Path, &e.Methods, &e.Clients, &e.Reason, &e.ExpiresAt, &e.AddedBy, &e.AddedAt); err != nil {
+			return nil, fmt.Errorf("list expired exceptions: %w", err)
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// Scoped reports whether the exclusion has a scope or an expiry; the WAF tab's list keeps to site-wide rows.
+func (x WafExclusion) Scoped() bool {
+	return x.Hosts != "" || x.Path != "" || x.Methods != "" || x.Clients != "" || x.ExpiresAt != 0
+}
+
 // siteSkips returns every site's feature exceptions keyed by site id; the renderer hands them to the guard handlers.
 func (s *Store) siteSkips(ctx context.Context) (map[int64][]exception.Row, error) {
 	rows, err := s.q.QueryContext(ctx, `SELECT site_id, skip, hosts, path, methods, clients, expires_at FROM exceptions

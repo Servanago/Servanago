@@ -197,7 +197,8 @@ func run() error {
 		ui.VerifyToken(ctx)
 	}()
 	svc.OnApplied = ui.CertExportKick
-	go ui.RunCertExport(ctx) // opted-in sites' certificates are copied to SERVANAGO_CERT_EXPORT_DIR
+	go ui.RunExceptionSweep(ctx) // expired security exceptions are removed and audited
+	go ui.RunCertExport(ctx)     // opted-in sites' certificates are copied to SERVANAGO_CERT_EXPORT_DIR
 	go ui.RunPHPChecks(ctx)
 	go ui.RunUpdateChecks(ctx)
 	go ui.ResumeUpdate(ctx)     // an upgrade job's outcome becomes an audit row

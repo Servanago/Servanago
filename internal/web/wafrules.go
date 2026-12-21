@@ -38,7 +38,9 @@ func (s *Server) wafrulesPage(w http.ResponseWriter, r *http.Request) {
 	byName := map[string]*wafrulesFile{}
 	excl := map[string]bool{} // rows the site excluded, to grey them in the browser
 	for _, x := range rt.Exclusions {
-		excl[x.RuleID] = true
+		if !x.Scoped() { // a scoped row still lets the rule run elsewhere
+			excl[x.RuleID] = true
+		}
 	}
 	for _, r := range rules {
 		f, ok := byName[r.File]

@@ -300,6 +300,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /sites/{id}/queue/release", s.protected(s.releaseQueue))
 	mux.Handle("POST /sites/{id}/waf/excl", s.protected(s.saveWafExclusion))
 	mux.Handle("POST /sites/{id}/waf/excl/delete", s.protected(s.undoWafExclusion))
+	mux.Handle("POST /sites/{id}/exceptions", s.protected(s.addException))
+	mux.Handle("POST /sites/{id}/exceptions/delete", s.protected(s.deleteException))
 	mux.Handle("POST /sites/{id}/dns-ip", s.protected(s.saveSiteDNSIP))
 	mux.Handle("POST /sites/{id}/runtime/{do}", s.protected(s.siteRuntimeAction))
 	mux.Handle("POST /sites/{id}/gate/grants", s.protected(s.addGateGrant))

@@ -21,6 +21,7 @@ Every site has a control view at `/sites/<id>`: one page per area, shared by a t
 | `/sites/<id>/countries` | The site's country rule. |
 | `/sites/<id>/waf` | The site's web application firewall. |
 | `/sites/<id>/waf/rules` | The compiled CRS, read-only: rules files and every rule's facts. |
+| `/sites/<id>/exceptions` | Security exceptions: skip one defence in a scope, with a reason and an expiry. |
 
 Tabs save in place: a form posts from its tab, the button shows the save, and the page does not reload. Actions that came from the dashboard rows (resync, scan, backup saves, access list rows) accept a return-to tab.
 
@@ -104,6 +105,8 @@ The **engine mode** is its own select: log only (detection) records every match 
 **Events** are the tab's tuning feed: one row per matched rule with a verdict (blocked or detection-only), capped at 10,000 like the audit log, plus per-rule aggregates over the last 24 hours. Each of the loudest rules carries its CRS tags and two buttons: **Disable** removes the rule for this site (one exclusion row); **Narrow** pre-fills the exclusions form to stop the rule looking at one request item (`!ARGS:checkout` style) — the surgical fix.
 
 **Exclusions** are the per-site rows your clicks and forms created — remove a rule by id, remove a whole CRS category (the **category boxes**), or narrow a rule to a target — each with note and who added it. Undo = delete the row; the next save re-renders without its line. Exclusion rows compose after the preset and before the engine line.
+
+**Exceptions** (the Exceptions tab, since 0.25.0) say "skip this, only here" instead of opening a whole request. Pick what to skip: one WAF rule, one WAF category (the other categories still inspect the same request), one rule on one request item, or a feature: the challenge, under-attack mode, the access queue, the rate limit or auto-ban. Then pick where: hostnames of the site, a path prefix, methods and client addresses (a plain address or a CIDR); empty means everywhere. Each row needs a reason, can expire (`30m`, `12h`, `7d` or a date) and is audited (`exception.added`, `exception.removed`, and `exception.expired` by the system when the minute sweep removes a dead row). A row with no path and no client limit is a large hole, so saving it asks for your password. Skipped detections never count toward an automatic ban. Bans, deny lists and the panel's own paths (`/__servanago/`, `/.well-known/`) cannot be skipped. Exclusions from the WAF events table (**Except…** pre-fills the form with the rule, path and client) land here; exclusions made before 0.25.0 carry over as site-wide rows. A WAF row with an expiry stops applying at that time without a re-apply (the rule compares the clock); feature rows are checked at request time.
 
 The **rules browser** (`/sites/<id>/waf/rules`, read-only) lists every compiled CRS file with its rule count and opens one to show every rule's id, message, phase and tags, and which files the site has excluded rules from.
 

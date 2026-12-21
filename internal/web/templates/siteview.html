@@ -397,7 +397,7 @@
 <tbody>
 {{range .WafAggs}}{{$row := .}}
 <tr><td class="mono">{{$row.RuleID}}<br><small>{{$row.Message}}</small></td><td>{{range $row.TagsList}}<span class="tag">{{.}}</span> {{end}}</td><td class="num">{{$row.Count}}</td><td class="num"><small>{{$row.ShortSeen}}</small></td>
-<td class="actions"><button class="mini" type="button" title="Keep the rule, stop it looking at a target of your choice: this pre-fills the exclusion form" onclick="wafPrefill('{{$row.RuleID}}','narrow'); return false">Narrow</button><button class="mini danger" type="button" title="The rule stops matching on this site" hx-post="/sites/{{$id}}/waf/excl" hx-vals='{"kind":"remove","rule_id":"{{$row.RuleID}}","note":"disabled from events; {{$row.Message}}"}' hx-target="#msg">Disable</button></td></tr>
+<td class="actions"><a class="mini" title="Skip this rule only for this path and client, with a reason and an expiry" href="/sites/{{$id}}/exceptions?skip=waf-rule&amp;rule={{$row.RuleID}}">Except…</a><button class="mini" type="button" title="Keep the rule, stop it looking at a target of your choice: this pre-fills the exclusion form" onclick="wafPrefill('{{$row.RuleID}}','narrow'); return false">Narrow</button><button class="mini danger" type="button" title="The rule stops matching on this site" hx-post="/sites/{{$id}}/waf/excl" hx-vals='{"kind":"remove","rule_id":"{{$row.RuleID}}","note":"disabled from events; {{$row.Message}}"}' hx-target="#msg">Disable</button></td></tr>
 {{end}}
 </tbody>
 </table>
@@ -409,13 +409,57 @@
 <tbody>
 {{$mode := .Site.WafMode}}
 {{range .WafEvents}}
-<tr><td class="num" style="white-space:nowrap">{{.ShortTime}}</td><td class="mono">{{.RuleID}}<br><small>{{.Message}}</small></td><td class="mono">{{.Method}} {{.Path}}</td><td>{{if eq .Verdict "deny"}}<span class="chip bad">blocked</span>{{else if eq $mode "block"}}<span class="chip warn">detect</span>{{else}}<span class="chip warn">detect only</span>{{end}}</td></tr>
+<tr><td class="num" style="white-space:nowrap">{{.ShortTime}}</td><td class="mono">{{.RuleID}}<br><small>{{.Message}}</small></td><td class="mono">{{.Method}} {{.Path}}</td><td>{{if eq .Verdict "deny"}}<span class="chip bad">blocked</span>{{else if eq $mode "block"}}<span class="chip warn">detect</span>{{else}}<span class="chip warn">detect only</span>{{end}} <a class="mini" title="Skip this rule only for this path and client" href="/sites/{{$id}}/exceptions?skip=waf-rule&amp;rule={{.RuleID}}&amp;path={{.Path}}&amp;client={{.Client}}">Except…</a></td></tr>
 {{end}}
 </tbody>
 </table>
 {{end}}
 {{template "wafexcl" .}}
 </div>
+</section>
+{{end}}
+{{if eq .Active "exceptions"}}
+<section class="sect" id="panel-exceptions">
+<h2>Exceptions</h2>
+<p class="sect-note">Tell one defence to stand down here, instead of opening the whole request. Pick what to skip and where (hosts, path, methods, client addresses); a reason is required and a row can expire. Bans, deny lists and the panel's own paths (<code>/__servanago/</code>, <code>/.well-known/</code>) can never be skipped, and skipping one WAF category still checks the others. A row with no path and no client limit asks for your password.</p>
+{{$id := .Site.ID}}
+{{if .Excs}}
+<table>
+<thead><tr><th>Skip</th><th>Where</th><th>Reason</th><th>Until</th><th>Added</th><th></th></tr></thead>
+<tbody>
+{{range .Excs}}
+<tr><td>{{.What}}{{if .Broad}} <span class="chip warn">broad</span>{{end}}</td><td><small>{{.Scope}}</small></td><td><small>{{.Reason}}</small></td><td class="num"><small>{{.Until}}{{if .Expired}} <span class="chip">expired</span>{{end}}</small></td><td class="num"><small>{{.AddedBy}}</small></td>
+<td class="actions"><button class="mini danger" type="button" hx-post="/sites/{{$id}}/exceptions/delete" hx-vals='{"id":"{{.ID}}"}' hx-target="#msg" hx-confirm="Remove this exception? The defence applies again immediately.">Remove</button></td></tr>
+{{end}}
+</tbody>
+</table>
+{{else}}<p class="empty">No exceptions — every defence applies everywhere.</p>{{end}}
+<h3>Add an exception</h3>
+<form hx-post="/sites/{{$id}}/exceptions" hx-target="#msg">
+<label>Skip
+<select id="exc-skip" name="skip">
+{{$pre := .Pre.Skip}}
+<option value="waf-rule"{{if eq $pre "waf-rule"}} selected{{end}}>WAF rule (by id)</option>
+<option value="waf-tag"{{if eq $pre "waf-tag"}} selected{{end}}>WAF category (by tag)</option>
+<option value="waf-narrow"{{if eq $pre "waf-narrow"}} selected{{end}}>WAF rule, one target only</option>
+<option value="challenge">Challenge</option>
+<option value="underattack">Under-attack mode</option>
+<option value="queue">Access queue</option>
+<option value="ratelimit">Rate limit</option>
+<option value="autoban">Auto-ban</option>
+</select></label>
+<label>WAF rule id or category tag <input id="exc-rule" name="rule" value="{{.Pre.Rule}}" placeholder="942100 or attack-sqli" autocomplete="off"></label>
+<label>Target (one target only) <input name="target" placeholder="!ARGS:checkout" autocomplete="off"></label>
+<label>Hosts (empty = all) <input name="hosts" placeholder="{{index .Site.Hostnames 0}}" autocomplete="off"></label>
+<label>Path prefix (empty = any) <input id="exc-path" name="path" value="{{.Pre.Path}}" placeholder="/checkout" autocomplete="off"></label>
+<label>Methods (empty = any) <input name="methods" placeholder="POST" autocomplete="off"></label>
+<label>Client addresses (empty = any) <input id="exc-clients" name="clients" value="{{.Pre.Client}}" placeholder="203.0.113.7 198.51.100.0/24" autocomplete="off"></label>
+<label>Expires (empty = never) <input name="expires" placeholder="7d, 12h or 2026-12-31" autocomplete="off"></label>
+<label>Reason <input id="exc-reason" name="reason" required placeholder="why this is safe" autocomplete="off"></label>
+<label>Your password (only for a row with no path and no client limit) <input type="password" name="password" autocomplete="current-password"></label>
+<button type="submit">Add exception</button>
+</form>
+<p id="msg" role="alert" data-toast></p>
 </section>
 {{end}}
 {{if eq .Active "protection"}}
@@ -495,12 +539,13 @@
 <table>
 <thead><tr><th>Kind</th><th>Rule</th><th>Target</th><th>Note</th><th>Added</th><th></th></tr></thead>
 <tbody>
-{{range .WafExcl}}{{$x := .}}
+{{range .WafExcl}}{{$x := .}}{{if not $x.Scoped}}
 <tr><td>{{if eq $x.Kind "narrow"}}<span class="chip info">narrow</span>{{else}}<span class="chip warn">remove</span>{{end}}</td><td class="mono">{{$x.RuleID}}</td><td class="mono">{{$x.Target}}</td><td><small>{{$x.Note}}</small></td><td class="num"><small>{{$x.AddedBy}}</small></td>
 <td class="actions"><button class="mini danger" type="button" hx-post="/sites/{{$id}}/waf/excl/delete" hx-vals='{"undo":"1","kind":"{{$x.Kind}}","rule_id":"{{$x.RuleID}}","target":"{{$x.Target}}"}' hx-target="#msg" hx-confirm="Remove this exclusion? The rule starts matching again immediately; Caddy does not restart.">Undo</button></td></tr>
-{{end}}
+{{end}}{{end}}
 </tbody>
 </table>
+<p class="sect-note">Exclusions limited to a path, client or time live on the <a href="/sites/{{$id}}/exceptions">Exceptions</a> tab.</p>
 {{else}}<p class="empty">No exclusions yet — the site runs the ruleset as shipped.</p>{{end}}
 
 <h3>Add an exclusion</h3>

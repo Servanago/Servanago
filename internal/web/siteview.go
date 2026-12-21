@@ -27,11 +27,11 @@ import (
 // that called it (backOf in auth.go).
 
 // siteTabs are the tab paths under /sites/<id>/; the rail lists Settings first (that path redirects here).
-var siteTabs = []string{"dns", "ssl", "scan", "backups", "mail", "snippets", "runtime", "gate", "routes", "countries", "waf", "protection"}
+var siteTabs = []string{"dns", "ssl", "scan", "backups", "mail", "snippets", "runtime", "gate", "routes", "countries", "waf", "protection", "exceptions"}
 
 var siteTabTitle = map[string]string{
 	"dns": "DNS", "ssl": "SSL", "scan": "Virus scanning", "backups": "Backups", "mail": "Gate mail",
-	"snippets": "Snippets", "runtime": "Runtime", "gate": "Gate", "routes": "Routes", "countries": "Countries", "waf": "WAF", "protection": "Protection",
+	"snippets": "Snippets", "runtime": "Runtime", "gate": "Gate", "routes": "Routes", "countries": "Countries", "waf": "WAF", "protection": "Protection", "exceptions": "Exceptions",
 }
 
 // siteTabPage serves one tab of the site view.
@@ -93,6 +93,8 @@ type siteViewData struct {
 	WafExcl     []store.WafExclusion // the site's exclusion rows, removes before narrows
 	X402Text    string               // the protection tab: paywall rows as the textarea shows them
 	Dests       []destOpt            // alert destinations, with this site's picks ticked
+	Excs        []excRow             // the exceptions tab's rows, newest first
+	Pre         excPrefill           // the add form's starting values (from a WAF event row)
 }
 
 func (s *Server) siteViewPage(w http.ResponseWriter, r *http.Request, rt store.Site, tab string) {
@@ -107,6 +109,13 @@ func (s *Server) siteViewPage(w http.ResponseWriter, r *http.Request, rt store.S
 			d.WafAggs = ags
 		}
 		d.WafExcl = rt.Exclusions
+	}
+	if tab == "exceptions" {
+		if xs, err := s.deps.Store.ListExceptions(r.Context(), rt.ID); err == nil {
+			d.Excs = excRows(xs, s.auth.now())
+		}
+		q := r.URL.Query()
+		d.Pre = excPrefill{Skip: q.Get("skip"), Rule: q.Get("rule"), Path: q.Get("path"), Client: q.Get("client")}
 	}
 	if tab == "protection" {
 		d.X402Text = x402Text(rt.X402)
@@ -493,7 +502,11 @@ func validateExclusion(x store.WafExclusion) error {
 	if err := validateExclusionShape(x); err != nil {
 		return err
 	}
-	if err := wafval.Validate(exclusionsLinesForTest(x)); err != nil {
+	lines := exclusionsLinesForTest(x)
+	if lines == "" { // a scope the renderer refuses renders nothing: the row would save and do nothing
+		return fmt.Errorf("the scope contains characters that cannot be used in a WAF exclusion (check the path, hosts, methods and clients)")
+	}
+	if err := wafval.Validate(lines); err != nil {
 		return fmt.Errorf("exclusion does not compile against the current CRS: %w", err)
 	}
 	return nil
@@ -536,7 +549,8 @@ func regexpTag(s string) bool { return tagRE.MatchString(s) }
 
 // exclusionsLinesForTest composes one row's line with the CRS bootstrap for the compile check.
 func exclusionsLinesForTest(x store.WafExclusion) string {
-	return caddywaf.ExclusionLines([]caddywaf.Exclusion{{Kind: x.Kind, RuleID: x.RuleID, Target: x.Target}})
+	return caddywaf.ExclusionLines([]caddywaf.Exclusion{{Kind: x.Kind, RuleID: x.RuleID, Target: x.Target,
+		Hosts: x.Hosts, Path: x.Path, Methods: x.Methods, Clients: x.Clients, ExpiresAt: x.ExpiresAt}})
 }
 
 // siteRuntimeAction starts, stops or restarts the site's supervised unit through the helper,

@@ -19,7 +19,7 @@ import (
 )
 
 // siteTabsAll is the tab rail of the site view, settings first (it lives on /sites/{id} itself).
-var siteTabsAll = []string{"settings", "dns", "ssl", "scan", "backups", "mail", "snippets", "runtime", "gate", "routes", "countries", "waf"}
+var siteTabsAll = []string{"settings", "dns", "ssl", "scan", "backups", "mail", "snippets", "runtime", "gate", "routes", "countries", "waf", "exceptions"}
 
 // signedIn makes a server with one static site full of facts and returns the admin's cookies.
 func signedIn(t *testing.T) (*Server, int64, []*http.Cookie) {

@@ -106,6 +106,7 @@ document.addEventListener('htmx:afterSwap', function (e) {
 <a{{if eq $act "countries"}} class="sel"{{end}} href="/sites/{{$id}}/countries">Countries</a>
 <a{{if eq $act "waf"}} class="sel"{{end}} href="/sites/{{$id}}/waf">WAF</a>
 <a{{if eq $act "protection"}} class="sel"{{end}} href="/sites/{{$id}}/protection">Protection</a>
+<a{{if eq $act "exceptions"}} class="sel"{{end}} href="/sites/{{$id}}/exceptions">Exceptions</a>
 </nav>{{end}}
 
 {{/* sitehead: the identity block of a site's pages — crumb, name, badges, status pills, hostnames,
