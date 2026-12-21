@@ -2,12 +2,15 @@ package caddywaf
 
 import (
 	"net/http"
-
-	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
+
+	"github.com/servanago/servanago/internal/exception"
 )
 
 // RateLimit is the site's per-IP rate limit as rendered into the waf handler JSON:
@@ -135,6 +138,10 @@ func (m *Middleware) serveRateLimit(w http.ResponseWriter, r *http.Request) bool
 		return false
 	}
 	ip, _ := clientAddress(r)
+	addr, _ := netip.ParseAddr(ip)
+	if m.skips.Skips(r.Host, r.URL.Path, r.Method, addr, time.Now())&exception.RateLimit != 0 {
+		return false // an exception: not counted, not limited
+	}
 	ok, wait, _ := m.limiter.allow(ip, r.URL.Path)
 	if ok {
 		return false

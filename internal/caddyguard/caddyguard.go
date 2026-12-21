@@ -17,8 +17,15 @@ import (
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 
 	"github.com/servanago/servanago/internal/caddygeoip"
+	"github.com/servanago/servanago/internal/exception"
 	"github.com/servanago/servanago/internal/guard"
 )
+
+// skipped reports whether the site's exceptions exempt this request from a feature.
+func skipped(set *exception.Set, r *http.Request, m exception.Mask) bool {
+	addr, _ := ClientOf(r)
+	return set.Skips(r.Host, r.URL.Path, r.Method, addr, time.Now())&m != 0
+}
 
 func init() {
 	caddy.RegisterModule(Traffic{})
@@ -101,12 +108,13 @@ func (w *obsWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // Traffic is the observer: it leads every site's chain and records the request once the chain returns.
 type Traffic struct {
-	Site         string   `json:"site"`
-	BanOn        bool     `json:"ban,omitempty"`
-	Unknown      bool     `json:"unknown,omitempty"` // the catch-all route for hosts no site owns
-	Allow        []string `json:"allow,omitempty"`
-	AutoRPS      int      `json:"auto_rps,omitempty"`
-	AutoCooldown int      `json:"auto_cooldown_min,omitempty"`
+	Site         string          `json:"site"`
+	BanOn        bool            `json:"ban,omitempty"`
+	Unknown      bool            `json:"unknown,omitempty"` // the catch-all route for hosts no site owns
+	Allow        []string        `json:"allow,omitempty"`
+	AutoRPS      int             `json:"auto_rps,omitempty"`
+	AutoCooldown int             `json:"auto_cooldown_min,omitempty"`
+	Skips        []exception.Row `json:"skips,omitempty"` // autoban exceptions
 }
 
 func (Traffic) CaddyModule() caddy.ModuleInfo {
@@ -116,7 +124,7 @@ func (Traffic) CaddyModule() caddy.ModuleInfo {
 func (t *Traffic) Provision(caddy.Context) error {
 	if s := guard.Current(); s != nil {
 		s.Register(guard.SiteCfg{Slug: t.Site, BanOn: t.BanOn, UnknownHost: t.Unknown, AutoRPS: t.AutoRPS,
-			AutoCooldown: time.Duration(t.AutoCooldown) * time.Minute, Allow: prefixes(t.Allow)})
+			AutoCooldown: time.Duration(t.AutoCooldown) * time.Minute, Allow: prefixes(t.Allow), Skips: exception.New(t.Skips)})
 	}
 	return nil
 }
@@ -211,17 +219,22 @@ type Challenge struct {
 	TTLMin     int      `json:"ttl_min,omitempty"`
 	Allow      []string `json:"allow,omitempty"`
 	allow      []netip.Prefix
+	Skips      []exception.Row `json:"skips,omitempty"` // challenge and underattack exceptions
+	skips      *exception.Set
 }
 
 func (Challenge) CaddyModule() caddy.ModuleInfo {
 	return caddy.ModuleInfo{ID: "http.handlers.servanago_challenge", New: func() caddy.Module { return new(Challenge) }}
 }
 
-func (c *Challenge) Provision(caddy.Context) error { c.allow = prefixes(c.Allow); return nil }
+func (c *Challenge) Provision(caddy.Context) error {
+	c.allow, c.skips = prefixes(c.Allow), exception.New(c.Skips)
+	return nil
+}
 
 func (c *Challenge) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
 	s := guard.Current()
-	if s == nil {
+	if s == nil || (r.URL.Path != guard.ChallengePath && skipped(c.skips, r, exception.Challenge|exception.UnderAttack)) {
 		return next.ServeHTTP(w, r)
 	}
 	addr, ok := ClientOf(r)
@@ -240,17 +253,22 @@ type Queue struct {
 	MaxQueue  int      `json:"max_queue"`
 	Allow     []string `json:"allow,omitempty"`
 	allow     []netip.Prefix
+	Skips     []exception.Row `json:"skips,omitempty"` // queue exceptions
+	skips     *exception.Set
 }
 
 func (Queue) CaddyModule() caddy.ModuleInfo {
 	return caddy.ModuleInfo{ID: "http.handlers.servanago_queue", New: func() caddy.Module { return new(Queue) }}
 }
 
-func (q *Queue) Provision(caddy.Context) error { q.allow = prefixes(q.Allow); return nil }
+func (q *Queue) Provision(caddy.Context) error {
+	q.allow, q.skips = prefixes(q.Allow), exception.New(q.Skips)
+	return nil
+}
 
 func (q *Queue) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
 	s := guard.Current()
-	if s == nil {
+	if s == nil || skipped(q.skips, r, exception.Queue) {
 		return next.ServeHTTP(w, r)
 	}
 	addr, ok := ClientOf(r)

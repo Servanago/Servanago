@@ -13,6 +13,7 @@ import (
 
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 
+	"github.com/servanago/servanago/internal/exception"
 	"github.com/servanago/servanago/internal/trafficdb"
 )
 
@@ -182,7 +183,8 @@ func (s *Service) Observe(r Record, client clientRef) {
 	c.lat[bucketOf(int(r.Dur.Milliseconds()))].Add(1)
 
 	if cfg := st.cfg.Load(); cfg != nil && client.ok {
-		if (cfg.BanOn || (cfg.UnknownHost && s.cfg().UnknownHost)) && !inPrefixes(cfg.Allow, client.addr) && countsForBan(r.Outcome) {
+		if (cfg.BanOn || (cfg.UnknownHost && s.cfg().UnknownHost)) && !inPrefixes(cfg.Allow, client.addr) && countsForBan(r.Outcome) &&
+			cfg.Skips.Skips(r.Host, r.Path, r.Method, client.addr, s.now())&exception.AutoBan == 0 {
 			s.Feed(client.addr, r.Site, r.Status)
 		}
 	}

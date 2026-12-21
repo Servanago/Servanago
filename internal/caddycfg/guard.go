@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/servanago/servanago/internal/exception"
 	"github.com/servanago/servanago/internal/store"
 )
 
@@ -17,6 +18,19 @@ func guardOf(r store.Site) store.SiteGuard {
 	return *r.Guard
 }
 
+// skipsFor is the site's feature exceptions of the given kinds, as the handlers read them.
+func skipsFor(r store.Site, kinds ...string) []exception.Row {
+	var out []exception.Row
+	for _, x := range r.Skips {
+		for _, k := range kinds {
+			if x.Skip == k {
+				out = append(out, x)
+			}
+		}
+	}
+	return out
+}
+
 // observer leads every enabled site's chain: it records the request once the rest of the chain returns.
 func observer(r store.Site) m {
 	g := guardOf(r)
@@ -26,6 +40,9 @@ func observer(r store.Site) m {
 	}
 	if cidrs := strings.Fields(r.Allowlist); len(cidrs) > 0 {
 		o["allow"] = cidrs
+	}
+	if sk := skipsFor(r, "autoban"); len(sk) > 0 {
+		o["skips"] = sk
 	}
 	if g.UAMode == "auto" && g.UAAutoRPS > 0 {
 		o["auto_rps"] = g.UAAutoRPS
@@ -53,6 +70,9 @@ func guardHandlers(r store.Site, position string) []any {
 	case "challenge":
 		if g.UAMode != "" {
 			h := with(m{"handler": "servanago_challenge", "site": r.Slug, "kind": g.CHKind, "difficulty": g.CHDifficulty, "ttl_min": g.CHTTLMin})
+			if sk := skipsFor(r, "challenge", "underattack"); len(sk) > 0 {
+				h["skips"] = sk
+			}
 			if g.UAMode == "on" {
 				h["forced"] = true
 			} else {
@@ -74,7 +94,11 @@ func guardHandlers(r store.Site, position string) []any {
 		}
 	case "queue":
 		if g.QOn {
-			return []any{with(m{"handler": "servanago_queue", "site": r.Slug, "capacity": g.QCapacity, "active_ttl_s": g.QActiveTTLs, "max_queue": g.QMaxQueue})}
+			h := with(m{"handler": "servanago_queue", "site": r.Slug, "capacity": g.QCapacity, "active_ttl_s": g.QActiveTTLs, "max_queue": g.QMaxQueue})
+			if sk := skipsFor(r, "queue"); len(sk) > 0 {
+				h["skips"] = sk
+			}
+			return []any{h}
 		}
 	}
 	return nil

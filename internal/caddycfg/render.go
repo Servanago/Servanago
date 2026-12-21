@@ -381,6 +381,9 @@ func wafRouteOf(r store.Site) any {
 			rl["paths"] = paths
 		}
 		h["rate_limit"] = rl
+		if sk := skipsFor(r, "ratelimit"); len(sk) > 0 {
+			h["skips"] = sk
+		}
 	}
 	return h
 }

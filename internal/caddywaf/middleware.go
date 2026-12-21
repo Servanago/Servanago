@@ -24,6 +24,8 @@ import (
 	"github.com/jcchavezs/mergefs"
 	mergefsio "github.com/jcchavezs/mergefs/io"
 	"go.uber.org/zap"
+
+	"github.com/servanago/servanago/internal/exception"
 )
 
 // wafPool shares compiled WAF engines between module instances with identical configs
@@ -53,12 +55,14 @@ func (p *pooledWAF) Destruct() error {
 //
 //	{"handler":"waf","load_owasp_crs":true,"directives":"...","site_id":2,"rate_limit":{...}}
 type Middleware struct {
-	Deprecated   []string   `json:"include,omitempty"`
-	Directives   string     `json:"directives"`
-	LoadOWASPCRS bool       `json:"load_owasp_crs"`
-	Rate         *RateLimit `json:"rate_limit,omitempty"`
-	SiteID       int64      `json:"site_id,omitempty"` // names the site for WAF events; 0 = none
+	Deprecated   []string        `json:"include,omitempty"`
+	Directives   string          `json:"directives"`
+	LoadOWASPCRS bool            `json:"load_owasp_crs"`
+	Rate         *RateLimit      `json:"rate_limit,omitempty"`
+	SiteID       int64           `json:"site_id,omitempty"` // names the site for WAF events; 0 = none
+	Skips        []exception.Row `json:"skips,omitempty"`   // ratelimit exceptions
 
+	skips   *exception.Set
 	logger  *zap.Logger
 	waf     coraza.WAF
 	limiter *rateLimiter
@@ -93,6 +97,7 @@ func (m *Middleware) Provision(ctx caddy.Context) error {
 	}
 	if m.Rate != nil && m.Rate.Requests > 0 && m.Rate.WindowMS > 0 {
 		m.limiter = newRateLimiter(*m.Rate)
+		m.skips = exception.New(m.Skips)
 	}
 	return nil
 }

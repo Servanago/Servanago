@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/servanago/servanago/internal/exception"
 	"github.com/servanago/servanago/internal/store"
 	"github.com/servanago/servanago/internal/trafficdb"
 )
@@ -51,6 +52,7 @@ type SiteCfg struct {
 	AutoRPS      int  // under-attack auto trigger; 0 = never
 	AutoCooldown time.Duration
 	Allow        []netip.Prefix // the site's allowlist: never banned, challenged, queued or charged
+	Skips        *exception.Set // the site's autoban exceptions: a matching request is not fed to the ban engine
 }
 
 // Service is the registry. The zero value is not usable: call New.
