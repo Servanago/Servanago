@@ -220,6 +220,7 @@ func TestProtectionTabSavesValidatesAndRenders(t *testing.T) {
 		"bad difficulty":         {"ch_difficulty", "extreme"},
 		"queue out of range":     {"q_capacity", "0"},
 		"bad backend":            {"backends", "not-a-host-port"},
+		"bad bot_spoof":          {"bot_spoof", "ignore"},
 		"bad paywall price":      {"x402_routes", "/api/ abc all request"},
 		"bad paywall path":       {"x402_routes", "/a/../b 0.1 all request"},
 		"paywall mode":           {"x402_routes", "/api/ 0.1 maybe request"},
@@ -228,13 +229,13 @@ func TestProtectionTabSavesValidatesAndRenders(t *testing.T) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
 		}
 	}
-	if w := save("ban_on", "on", "ua_mode", "auto", "ua_auto_rps", "50", "q_on", "on", "q_capacity", "7",
+	if w := save("ban_on", "on", "ua_mode", "auto", "ua_auto_rps", "50", "q_on", "on", "q_capacity", "7", "bot_spoof", "challenge",
 		"backends", "10.0.0.2:9000\n10.0.0.3:9000", "x402_routes", "/api/ 0.001 bots token 600\n/vip/ 1 all request"); w.Code != 200 {
 		t.Fatalf("save: %d %s", w.Code, w.Body)
 	}
 	got, _ := s.deps.Store.GetSite(context.Background(), x.ID)
 	if !got.Guard.BanOn || got.Guard.UAMode != "auto" || got.Guard.UAAutoRPS != 50 || !got.Guard.QOn || got.Guard.QCapacity != 7 ||
-		got.Guard.Backends != "10.0.0.2:9000\n10.0.0.3:9000" || len(got.X402) != 2 {
+		got.Guard.Backends != "10.0.0.2:9000\n10.0.0.3:9000" || got.Guard.BotSpoof != "challenge" || len(got.X402) != 2 {
 		t.Fatalf("stored protection: %+v %+v", got.Guard, got.X402)
 	}
 	// the main form (no protect marker) leaves it alone
@@ -394,7 +395,7 @@ func TestMCPGuardToolsAndFieldsSurviveUpdates(t *testing.T) {
 	sess := mcpSession(t, s, mcpToken)
 	var made changed
 	if err := call(t, sess, "create_site", map[string]any{"kind": "proxy", "scheme": "http", "upstream_host": "192.168.1.20", "upstream_port": 9200,
-		"hostnames": []string{"m.example.com"}, "ban_on": true, "backends": "10.0.0.2:9200", "x402_routes": "/api/ 0.001 bots token 600", "queue_on": true, "queue_capacity": 9}, &made); err != nil || made.ID == 0 {
+		"hostnames": []string{"m.example.com"}, "ban_on": true, "backends": "10.0.0.2:9200", "x402_routes": "/api/ 0.001 bots token 600", "queue_on": true, "queue_capacity": 9, "bot_spoof": "block"}, &made); err != nil || made.ID == 0 {
 		t.Fatalf("create_site: %+v %v", made, err)
 	}
 	// an update that never mentions protection keeps all of it
@@ -402,7 +403,7 @@ func TestMCPGuardToolsAndFieldsSurviveUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := getSite(t, sess, made.ID)
-	if v.Protection == nil || !v.Protection.BanOn || !v.Protection.QueueOn || v.Protection.QueueCapacity != 9 || len(v.Protection.Backends) != 1 || len(v.Protection.X402Routes) != 1 {
+	if v.Protection == nil || !v.Protection.BanOn || !v.Protection.QueueOn || v.Protection.QueueCapacity != 9 || len(v.Protection.Backends) != 1 || len(v.Protection.X402Routes) != 1 || v.Protection.BotSpoof != "block" {
 		t.Fatalf("update_site dropped the protection set: %+v", v.Protection)
 	}
 	if err := call(t, sess, "update_site", map[string]any{"id": made.ID, "backends": ""}, nil); err != nil {

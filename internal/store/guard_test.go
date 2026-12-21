@@ -30,14 +30,17 @@ func TestSiteProtectionRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	site.Guard.BanOn, site.Guard.UAMode, site.Guard.Backends = true, "auto", "10.0.0.2:9000"
+	if site.Guard.BotSpoof != "log" {
+		t.Fatalf("bot_spoof default: %q", site.Guard.BotSpoof)
+	}
+	site.Guard.BanOn, site.Guard.UAMode, site.Guard.Backends, site.Guard.BotSpoof = true, "auto", "10.0.0.2:9000", "block"
 	site.X402 = []X402Route{{Path: "/api/", Price: "0.001", Mode: "bots", GrantKind: "token", TokenTTLs: 600}}
 	site.AlertDests = []int64{d.ID}
 	if err := s.UpdateSite(ctx, site); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetSite(ctx, site.ID)
-	if !got.Guard.BanOn || got.Guard.UAMode != "auto" || got.Guard.Backends != "10.0.0.2:9000" || len(got.X402) != 1 || len(got.AlertDests) != 1 {
+	if !got.Guard.BanOn || got.Guard.UAMode != "auto" || got.Guard.Backends != "10.0.0.2:9000" || got.Guard.BotSpoof != "block" || len(got.X402) != 1 || len(got.AlertDests) != 1 {
 		t.Fatalf("protection lost: %+v %+v %v", got.Guard, got.X402, got.AlertDests)
 	}
 	// A caller that never loaded the set leaves it alone.

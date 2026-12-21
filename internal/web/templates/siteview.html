@@ -505,6 +505,12 @@
 <label>An admitted visitor stays (seconds) <input name="q_active_ttl_s" type="number" min="30" max="86400" value="{{$g.QActiveTTLs}}"></label>
 <label>Longest line <input name="q_max_queue" type="number" min="1" value="{{$g.QMaxQueue}}"></label>
 </fieldset>
+<fieldset><legend>Known crawlers</legend>
+<p class="sect-note">Googlebot, Bingbot, Applebot, DuckDuckBot, UptimeRobot and Pingdom are recognised by their User-Agent and the networks their vendors publish (shipped with each release, nothing is downloaded). A verified crawler skips the under-attack challenge; everything else still applies to it. A request that claims to be one of them from anywhere else is handled as chosen here.</p>
+<label>Claimed crawler from an unlisted address <select name="bot_spoof">
+{{range $o := list "log" "challenge" "block"}}<option value="{{$o}}"{{if eq $g.BotSpoof $o}} selected{{end}}>{{$o}}</option>{{end}}
+</select></label>
+</fieldset>
 {{if eq .Site.Kind "proxy"}}<fieldset><legend>More backends</legend>
 <label>Extra backends, host:port one per line <textarea name="backends" rows="3" placeholder="10.0.0.12:9200" aria-describedby="hint-backends">{{$g.Backends}}</textarea></label>
 {{hintid "backends"}}

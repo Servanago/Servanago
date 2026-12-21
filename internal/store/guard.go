@@ -22,11 +22,12 @@ type SiteGuard struct {
 	QActiveTTLs   int
 	QMaxQueue     int
 	Backends      string // proxy: extra "host:port" backends, one per line
+	BotSpoof      string // log | challenge | block: a request claiming to be a known bot from outside its published networks
 }
 
 // DefaultGuard is what a site without a site_guard row gets.
 func DefaultGuard() SiteGuard {
-	return SiteGuard{CHKind: "pow", CHDifficulty: "medium", CHTTLMin: 60, UACooldownMin: 10, QCapacity: 100, QActiveTTLs: 300, QMaxQueue: 5000}
+	return SiteGuard{CHKind: "pow", CHDifficulty: "medium", CHTTLMin: 60, UACooldownMin: 10, QCapacity: 100, QActiveTTLs: 300, QMaxQueue: 5000, BotSpoof: "log"}
 }
 
 // Layers is true when the site renders any guard layer of its own (ban, challenge, queue).
@@ -121,7 +122,7 @@ func (s *Store) loadProtection(ctx context.Context, sites []*Site) error {
 		by[x.ID] = x
 	}
 	rows, err := s.q.QueryContext(ctx, `SELECT site_id, ban_on, ua_mode, ch_kind, ch_difficulty, ch_ttl_min, ua_auto_rps, ua_cooldown_min,
-		q_on, q_capacity, q_active_ttl_s, q_max_queue, backends FROM site_guard`)
+		q_on, q_capacity, q_active_ttl_s, q_max_queue, backends, bot_spoof FROM site_guard`)
 	if err != nil {
 		return fmt.Errorf("load site_guard: %w", err)
 	}
@@ -129,7 +130,7 @@ func (s *Store) loadProtection(ctx context.Context, sites []*Site) error {
 		var id int64
 		var g SiteGuard
 		if err := rows.Scan(&id, &g.BanOn, &g.UAMode, &g.CHKind, &g.CHDifficulty, &g.CHTTLMin, &g.UAAutoRPS, &g.UACooldownMin,
-			&g.QOn, &g.QCapacity, &g.QActiveTTLs, &g.QMaxQueue, &g.Backends); err != nil {
+			&g.QOn, &g.QCapacity, &g.QActiveTTLs, &g.QMaxQueue, &g.Backends, &g.BotSpoof); err != nil {
 			_ = rows.Close()
 			return err
 		}
@@ -197,13 +198,16 @@ func (s *Store) saveProtection(ctx context.Context, siteID int64, r Site) error 
 		return nil
 	}
 	g := *r.Guard
+	if g.BotSpoof == "" { // a Guard built without the field (tests, older callers) keeps the default
+		g.BotSpoof = "log"
+	}
 	if _, err := s.q.ExecContext(ctx, `INSERT INTO site_guard (site_id, ban_on, ua_mode, ch_kind, ch_difficulty, ch_ttl_min, ua_auto_rps, ua_cooldown_min,
-		q_on, q_capacity, q_active_ttl_s, q_max_queue, backends) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(site_id) DO UPDATE SET ban_on=excluded.ban_on, ua_mode=excluded.ua_mode, ch_kind=excluded.ch_kind, ch_difficulty=excluded.ch_difficulty,
+		q_on, q_capacity, q_active_ttl_s, q_max_queue, backends, bot_spoof) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(site_id) DO UPDATE SET bot_spoof=excluded.bot_spoof, ban_on=excluded.ban_on, ua_mode=excluded.ua_mode, ch_kind=excluded.ch_kind, ch_difficulty=excluded.ch_difficulty,
 		ch_ttl_min=excluded.ch_ttl_min, ua_auto_rps=excluded.ua_auto_rps, ua_cooldown_min=excluded.ua_cooldown_min, q_on=excluded.q_on,
 		q_capacity=excluded.q_capacity, q_active_ttl_s=excluded.q_active_ttl_s, q_max_queue=excluded.q_max_queue, backends=excluded.backends`,
 		siteID, g.BanOn, g.UAMode, g.CHKind, g.CHDifficulty, g.CHTTLMin, g.UAAutoRPS, g.UACooldownMin,
-		g.QOn, g.QCapacity, g.QActiveTTLs, g.QMaxQueue, g.Backends); err != nil {
+		g.QOn, g.QCapacity, g.QActiveTTLs, g.QMaxQueue, g.Backends, g.BotSpoof); err != nil {
 		return fmt.Errorf("save site_guard %d: %w", siteID, err)
 	}
 	if r.Kind == "page" {

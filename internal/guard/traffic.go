@@ -27,10 +27,19 @@ const (
 	OutPayment     = "payment"
 	OutRateLimited = "ratelimited"
 	OutUnknownHost = "unknown_host"
+	OutSpoofBot    = "spoofbot" // claimed to be a known crawler from outside its published networks
 )
 
 // OutcomeVar is the Caddy request variable the layers set.
 const OutcomeVar = "sg_outcome"
+
+// BotVar is the request variable the observer sets from the User-Agent and client address: "verified" (a known crawler
+// from its published networks: skips the under-attack challenge) or "spoof" (claims to be one from elsewhere).
+const (
+	BotVar      = "sg_bot"
+	BotVerified = "verified"
+	BotSpoof    = "spoof"
+)
 
 // RefVar is the Caddy request variable holding the request reference the observer minted.
 const RefVar = "sg_ref"

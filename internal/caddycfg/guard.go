@@ -41,6 +41,9 @@ func observer(r store.Site) m {
 	if cidrs := strings.Fields(r.Allowlist); len(cidrs) > 0 {
 		o["allow"] = cidrs
 	}
+	if g.BotSpoof == "challenge" || g.BotSpoof == "block" { // log is the module's default
+		o["bot_spoof"] = g.BotSpoof
+	}
 	if sk := skipsFor(r, "autoban"); len(sk) > 0 {
 		o["skips"] = sk
 	}

@@ -19,6 +19,7 @@ type guardArgs struct {
 	BanOn         *bool    `json:"ban_on,omitempty" jsonschema:"auto-ban addresses that keep getting error responses; leaving it out keeps the stored one"`
 	QueueOn       *bool    `json:"queue_on,omitempty" jsonschema:"hold visitors above the capacity in a waiting room"`
 	QueueCapacity *int     `json:"queue_capacity,omitempty" jsonschema:"visitors admitted at once (1-100000)"`
+	BotSpoof      *string  `json:"bot_spoof,omitempty" jsonschema:"what to do with a request that claims to be Googlebot, Bingbot, Applebot, DuckDuckBot, UptimeRobot or Pingdom from outside their published networks: log (default), challenge or block"`
 	Backends      *string  `json:"backends,omitempty" jsonschema:"proxy: extra upstreams, host:port one per line, for failover; \"\" clears them"`
 	X402Routes    *string  `json:"x402_routes,omitempty" jsonschema:"paywall: one line per path as: path price all|bots request|token [token seconds], e.g. /api/ 0.001 bots token 600; \"\" clears them"`
 	AlertDests    *[]int64 `json:"alert_destinations,omitempty" jsonschema:"alert destination ids (list_alert_destinations) that receive this site's alerts; [] = every matching destination"`
@@ -51,6 +52,7 @@ func (a guardArgs) overlayGuard(v url.Values) {
 		v.Set("q_capacity", strconv.Itoa(*a.QueueCapacity))
 	}
 	str("backends", a.Backends)
+	str("bot_spoof", a.BotSpoof)
 	str("x402_routes", a.X402Routes)
 	if a.AlertDests != nil {
 		v.Del("alert_dest")
@@ -66,7 +68,7 @@ func (a guardArgs) overlayGuard(v url.Values) {
 	str("page_html", a.PageHTML)
 	str("page_target", a.PageTarget)
 	flag("page_keep_path", a.PageKeepPath)
-	if a.BanOn != nil || a.QueueOn != nil || a.QueueCapacity != nil || a.Backends != nil || a.X402Routes != nil || a.AlertDests != nil {
+	if a.BanOn != nil || a.QueueOn != nil || a.QueueCapacity != nil || a.Backends != nil || a.BotSpoof != nil || a.X402Routes != nil || a.AlertDests != nil {
 		v.Set("protect", "1")
 	}
 }
@@ -79,6 +81,7 @@ type protectionView struct {
 	QueueOn       bool      `json:"queue_on"`
 	QueueCapacity int       `json:"queue_capacity,omitempty"`
 	Backends      []string  `json:"backends,omitempty"`
+	BotSpoof      string    `json:"bot_spoof,omitempty"`
 	X402Routes    []string  `json:"x402_routes,omitempty"`
 	AlertDests    []int64   `json:"alert_destinations,omitempty"`
 	Page          *pageView `json:"page,omitempty"`
@@ -98,7 +101,7 @@ func protectionOf(x store.Site) *protectionView {
 		return nil
 	}
 	g := x.Guard
-	p := &protectionView{BanOn: g.BanOn, UnderAttack: g.UAMode, QueueOn: g.QOn, Backends: strings.Fields(g.Backends), AlertDests: x.AlertDests}
+	p := &protectionView{BanOn: g.BanOn, UnderAttack: g.UAMode, QueueOn: g.QOn, Backends: strings.Fields(g.Backends), BotSpoof: g.BotSpoof, AlertDests: x.AlertDests}
 	if g.UAMode != "" {
 		p.Challenge = g.CHKind + "/" + g.CHDifficulty
 	}
@@ -145,7 +148,7 @@ type (
 		Site    string `json:"site,omitempty"`
 		Client  string `json:"client,omitempty"`
 		Status  int    `json:"status,omitempty"`
-		Outcome string `json:"outcome,omitempty" jsonschema:"pass | blocked | banned | challenged | queued | payment | ratelimited | unknown_host"`
+		Outcome string `json:"outcome,omitempty" jsonschema:"pass | blocked | banned | challenged | queued | payment | ratelimited | spoofbot | unknown_host"`
 		Path    string `json:"path,omitempty" jsonschema:"substring of the request path"`
 		Errors  bool   `json:"errors_only,omitempty" jsonschema:"only requests whose upstream failed (502/504 diagnosis)"`
 		Limit   int    `json:"limit,omitempty" jsonschema:"default 50, at most 500"`

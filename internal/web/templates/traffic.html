@@ -25,7 +25,7 @@
 <label>Status <input name="status" value="{{$d.Filter.Status}}" inputmode="numeric" size="4"></label>
 <label>Outcome <select name="outcome">
 <option value="">Any</option>
-{{range $o := list "pass" "blocked" "banned" "challenged" "queued" "payment" "ratelimited" "unknown_host"}}<option value="{{$o}}"{{if eq $o $d.Filter.Outcome}} selected{{end}}>{{$o}}</option>{{end}}
+{{range $o := list "pass" "blocked" "banned" "challenged" "queued" "payment" "ratelimited" "spoofbot" "unknown_host"}}<option value="{{$o}}"{{if eq $o $d.Filter.Outcome}} selected{{end}}>{{$o}}</option>{{end}}
 </select></label>
 <button type="submit">Filter</button>
 <a role="button" class="secondary" href="/traffic/export?site={{$d.Site}}&amp;client={{$d.Filter.Client}}&amp;path={{$d.Filter.Path}}&amp;status={{$d.Filter.Status}}&amp;outcome={{$d.Filter.Outcome}}&amp;ref={{$d.Filter.Ref}}&amp;range={{$d.Range}}">Export CSV</a>

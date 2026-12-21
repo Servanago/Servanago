@@ -16,6 +16,7 @@ import (
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 
+	"github.com/servanago/servanago/internal/bots"
 	"github.com/servanago/servanago/internal/caddygeoip"
 	"github.com/servanago/servanago/internal/exception"
 	"github.com/servanago/servanago/internal/guard"
@@ -114,7 +115,9 @@ type Traffic struct {
 	Allow        []string        `json:"allow,omitempty"`
 	AutoRPS      int             `json:"auto_rps,omitempty"`
 	AutoCooldown int             `json:"auto_cooldown_min,omitempty"`
-	Skips        []exception.Row `json:"skips,omitempty"` // autoban exceptions
+	Skips        []exception.Row `json:"skips,omitempty"`     // autoban exceptions
+	BotSpoof     string          `json:"bot_spoof,omitempty"` // log (default) | challenge | block
+	allow        []netip.Prefix
 }
 
 func (Traffic) CaddyModule() caddy.ModuleInfo {
@@ -122,6 +125,7 @@ func (Traffic) CaddyModule() caddy.ModuleInfo {
 }
 
 func (t *Traffic) Provision(caddy.Context) error {
+	t.allow = prefixes(t.Allow)
 	if s := guard.Current(); s != nil {
 		s.Register(guard.SiteCfg{Slug: t.Site, BanOn: t.BanOn, UnknownHost: t.Unknown, AutoRPS: t.AutoRPS,
 			AutoCooldown: time.Duration(t.AutoCooldown) * time.Minute, Allow: prefixes(t.Allow), Skips: exception.New(t.Skips)})
@@ -139,6 +143,29 @@ func (t *Traffic) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 	caddyhttp.SetVar(r.Context(), guard.RefVar, ref)
 	w.Header().Set(guard.RefHeader, ref)
 	ow := &obsWriter{ResponseWriter: w}
+	spoof := false
+	if !t.Unknown && !exception.Protected(r.URL.Path) {
+		addr, ok := ClientOf(r)
+		if _, claimed, verified := bots.Classify(r.UserAgent(), addr); claimed && !(ok && inAny(t.allow, addr)) {
+			switch {
+			case verified:
+				caddyhttp.SetVar(r.Context(), guard.BotVar, guard.BotVerified)
+			case t.BotSpoof == "block":
+				next = caddyhttp.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+					guard.SetOutcome(r, guard.OutSpoofBot)
+					w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = w.Write([]byte("Forbidden\n" + guard.RefNote(r) + "\n"))
+					return nil
+				})
+			default: // log, or challenge for the layer that follows
+				spoof = true
+				if t.BotSpoof == "challenge" {
+					caddyhttp.SetVar(r.Context(), guard.BotVar, guard.BotSpoof)
+				}
+			}
+		}
+	}
 	err := next.ServeHTTP(ow, r)
 	status := ow.status
 	var he caddyhttp.HandlerError
@@ -154,6 +181,8 @@ func (t *Traffic) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 		outcome = guard.OutUnknownHost
 	case outcome == "" && errors.As(err, &he) && he.StatusCode == http.StatusForbidden:
 		outcome = guard.OutBlocked // the WAF interrupts through a handler error
+	case outcome == "" && spoof:
+		outcome = guard.OutSpoofBot
 	case outcome == "":
 		outcome = guard.OutPass
 	}
@@ -237,8 +266,12 @@ func (c *Challenge) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddy
 	if s == nil || (r.URL.Path != guard.ChallengePath && skipped(c.skips, r, exception.Challenge|exception.UnderAttack)) {
 		return next.ServeHTTP(w, r)
 	}
+	bot, _ := caddyhttp.GetVar(r.Context(), guard.BotVar).(string)
+	if bot == guard.BotVerified && r.URL.Path != guard.ChallengePath { // a verified crawler skips the challenge; every other layer still applies
+		return next.ServeHTTP(w, r)
+	}
 	addr, ok := ClientOf(r)
-	cfg := guard.ChallengeCfg{Slug: c.Site, Forced: c.Forced, Auto: c.Auto, Kind: c.Kind, Difficulty: c.Difficulty, TTLMin: c.TTLMin, Allow: c.allow}
+	cfg := guard.ChallengeCfg{Slug: c.Site, Forced: c.Forced || bot == guard.BotSpoof, Auto: c.Auto, Kind: c.Kind, Difficulty: c.Difficulty, TTLMin: c.TTLMin, Allow: c.allow}
 	if s.Challenge(w, r, cfg, clientString(r), addr, ok) {
 		return nil
 	}
@@ -327,3 +360,12 @@ var (
 	_ caddyhttp.MiddlewareHandler = (*X402)(nil)
 	_ caddy.Provisioner           = (*Traffic)(nil)
 )
+
+func inAny(ps []netip.Prefix, a netip.Addr) bool {
+	for _, p := range ps {
+		if p.Contains(a.Unmap()) {
+			return true
+		}
+	}
+	return false
+}

@@ -89,6 +89,12 @@ func (s *Server) applyProtection(r *store.Site, v url.Values) error {
 	if g.QMaxQueue, err = intIn(v, "q_max_queue", 5000, 1, 100000); err != nil {
 		return err
 	}
+	if g.BotSpoof = v.Get("bot_spoof"); g.BotSpoof == "" {
+		g.BotSpoof = "log"
+	}
+	if !slices.Contains([]string{"log", "challenge", "block"}, g.BotSpoof) {
+		return fmt.Errorf("bot_spoof %q must be log, challenge or block", g.BotSpoof)
+	}
 	if g.Backends, err = parseBackends(v.Get("backends"), r.Kind); err != nil {
 		return err
 	}
@@ -282,6 +288,7 @@ func setProtectionForm(v url.Values, cur store.Site) {
 	v.Set("q_active_ttl_s", strconv.Itoa(g.QActiveTTLs))
 	v.Set("q_max_queue", strconv.Itoa(g.QMaxQueue))
 	v.Set("backends", g.Backends)
+	v.Set("bot_spoof", g.BotSpoof)
 	v.Set("x402_routes", x402Text(cur.X402))
 	for _, id := range cur.AlertDests {
 		v.Add("alert_dest", strconv.FormatInt(id, 10))
