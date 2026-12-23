@@ -5,7 +5,7 @@ description: Create, inspect, update, disable and delete ServanaGo sites (proxy,
 
 # ServanaGo sites over MCP
 
-Requires ServanaGo 0.2.0 or newer.
+Requires ServanaGo 0.25.0 or newer.
 
 Tools: `list_sites`, `get_site`, `list_domains`, `runtime_report`, `unit_status`, `audit_tail`, `create_site`, `update_site`, `set_site_enabled`, `delete_site`, and since 0.10.0 the DNS tools `resync_dns` and `take_dns` plus the domain tools `create_domain` and `update_domain`, since 0.12.0 the record tools `list_dns_zones`, `list_dns_records`, `create_dns_record`, `update_dns_record`, `delete_dns_record`, and since 0.13.0 the scan tools `run_scan`, `list_scan`, `quarantine_hit`, `restore_hit`, `ignore_hit`, and since 0.14.0 the site country filter is a `create_site`/`update_site` field (`country_mode` deny|allow, `countries` ISO codes), and (the mail-bridge tools of 0.15.0 were removed in 0.24.0), and since 0.20.1 the site WAF is a `create_site`/`update_site` field (`waf` crs|custom, `waf_directives` SecLang tail validated at save), and since 0.20.1 the WAF field covers the five panel profiles (`waf` crs|php|wordpress|shop|goapi|node|custom), the engine mode (`waf_mode` detect|block — the mode owns the SecRuleEngine line; a tail may not set it) and the per-site rate limit (`rl_requests` + `rl_window` 1m|5m|1h + `rl_paths` path prefixes; 0 turns it off). Connection and safety rules are in `servanago-mcp`.
 
